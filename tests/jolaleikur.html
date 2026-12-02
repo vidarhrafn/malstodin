@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="is">
+<html lang="da">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Jólasveinninn kemst heim</title>
+  <title>Stekkjarstaur skal hjem</title>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -49,22 +49,23 @@ const { useState, useEffect, useRef } = React;
 /* =====================================================================
    STILLINGAR – breyttu hér
    Hópur nr. i hýsir orð nr. i (gestgjafarnir). Sendiboðarnir heimsækja
-   hin borðin fimm og safna orðunum á safnblaðið.
-   Aðgangsþulan við hliðið: orðin frá fæstum stöfum til flestra.
-   Orðin þurfa öll að vera misjafnlega löng.
-   Myndir og hljóð: settu skrár í MAPPA. Ef mynd vantar birtist táknið;
-   ef mp3-skrá vantar les Azure orðið í gegnum speak-fallið.
+   hin borðin fimm, heyra orðin og skrifa þau eins og þau halda að þau
+   séu stafsett. Aðgangsþulan við hliðið: orðin frá fæstum stöfum til
+   flestra. Orðin þurfa öll að vera misjafnlega löng.
+   Myndir, hljóð og myndbönd: í MAPPA, miðað við staðsetningu síðunnar.
+   Ef mynd vantar birtist táknið; ef mp3-skrá vantar les Azure orðið.
+   Allur texti sem birtist er á dönsku svo Anne geti lesið allt.
    ===================================================================== */
 const MAPPA = 'media/';
 const JOLASVEINN = 'Stekkjarstaur';
 
 const ORD = [
-  { id: 'kerti',      ord: 'kerti',      mynd: 'kerti.jpg',      emoji: '🕯️' },
-  { id: 'aer',        ord: 'ær',         mynd: 'aer.jpg',        emoji: '🐑' },
-  { id: 'laufabraud', ord: 'laufabrauð', mynd: 'laufabraud.jpg', emoji: '🫓' },
-  { id: 'hurd',       ord: 'hurð',       mynd: 'hurd.jpg',       emoji: '🚪' },
-  { id: 'fjarhus',    ord: 'fjárhús',    mynd: 'fjarhus.jpg',    emoji: '🛖' },
-  { id: 'gluggi',     ord: 'gluggi',     mynd: 'gluggi.jpg',     emoji: '🪟' },
+  { id: 'kerti',      ord: 'kerti',      dansk: 'lys',               mynd: 'kerti.jpg',      emoji: '🕯️' },
+  { id: 'aer',        ord: 'ær',         dansk: 'får',               mynd: 'aer.jpg',        emoji: '🐑' },
+  { id: 'laufabraud', ord: 'laufabrauð', dansk: 'islandsk julebrød', mynd: 'laufabraud.jpg', emoji: '🫓' },
+  { id: 'hurd',       ord: 'hurð',       dansk: 'dør',               mynd: 'hurd.jpg',       emoji: '🚪' },
+  { id: 'fjarhus',    ord: 'fjárhús',    dansk: 'fårestald',         mynd: 'fjarhus.jpg',    emoji: '🛖' },
+  { id: 'gluggi',     ord: 'gluggi',     dansk: 'vindue',            mynd: 'gluggi.jpg',     emoji: '🪟' },
 ];
 
 // Kóðarnir í QR-slóðunum segja ekkert um orðin.
@@ -78,9 +79,9 @@ const HOPAR = [
 ];
 
 const SETNINGAR = [
-  { id: 'spurning',  texti: 'Hvað er þetta?' },
-  { id: 'veit-ekki', texti: 'Veit ekki.' },
-  { id: 'takk',      texti: 'Takk!' },
+  { id: 'spurning',  texti: 'Hvað er þetta?', dansk: 'Hvad er det?' },
+  { id: 'veit-ekki', texti: 'Veit ekki.',     dansk: 'Ved ikke.' },
+  { id: 'takk',      texti: 'Takk!',          dansk: 'Tak!' },
 ];
 
 // Röð myndanna á safnblaði sendiboðanna (sama á öllum blöðum).
@@ -95,6 +96,22 @@ const MAELING = {
 };
 
 const MYNDBOND = { upphaf: MAPPA + 'upphaf.mp4', lok: MAPPA + 'lok.mp4' };
+
+// Dagskráin á síðunni „Om legen“.
+const DAGSKRA = [
+  ['10.00', 'Velkomst', 'Kort om Island: der er 13 julesvende, og de kommer til byen én ad gangen fra den 12. december.'],
+  ['10.03', 'Startvideo', `${JOLASVEINN} fortæller, at han er faret vild i København og skal bruge seks islandske tryllord for at komme hjem.`],
+  ['10.05', 'Lille test før', 'Jeg siger ordene, og børnene skriver et tal ved det billede, de gætter på. Testen er anonym.'],
+  ['10.10', 'Sætninger og regler', 'Hele klassen øver Hvað er þetta? – Veit ekki – Takk! Du og jeg viser et eksempel.'],
+  ['10.18', 'Gruppens eget ord', 'Hver gruppe scanner sit bordkort og øver sit ord, til alle fire kan sige det.'],
+  ['10.28', 'Fem runder', 'På signal går budbringerne et bord videre med uret. De peger på billeder, spørger og skriver ordet, som de tror, det staves.'],
+  ['10.38', 'Hjem til gruppen', 'Budbringerne lærer værterne de fem nye ord. Gruppen tæller bogstaverne.'],
+  ['10.48', 'Porten', 'Klassen bliver enige om rækkefølgen fra færrest til flest bogstaver. Er man uenig om stavemåden, spørger man værterne. Porten åbner, og Stekkjarstaur takker i en video.'],
+  ['11.00', 'Pause', ''],
+  ['11.05', 'Lille test efter', 'Samme ark som før, nederste halvdel.'],
+  ['11.10', 'Snak', 'Hvilket ord var lettest? Hvilket var sværest? Lærte man bedst som budbringer eller som vært?'],
+  ['11.20', 'Oprydning', 'Og lidt luft i tidsplanen.'],
+];
 
 // Grunnslóð í QR-kóðunum. Tómt = slóð síðunnar sjálfrar.
 const GRUNNSLOD = '';
@@ -224,7 +241,7 @@ function Kennarahaus({ titill, undirtitill, tilBaka = true }) {
     <header className="bg-white shadow-sm border-b border-gray-200 no-print">
       <div className="max-w-4xl mx-auto px-6 py-8">
         {tilBaka && (
-          <a href="?" className="text-sm text-gray-500 hover:text-gray-700 mb-2 inline-block font-light">← Yfirlit</a>
+          <a href="?" className="text-sm text-gray-500 hover:text-gray-700 mb-2 inline-block font-light">← Overblik</a>
         )}
         <h1 className="text-3xl font-light text-gray-800 mb-2">{titill}</h1>
         {undirtitill && <p className="text-gray-500 text-sm font-light">{undirtitill}</p>}
@@ -238,7 +255,7 @@ function Myndband({ src, onClose }) {
   return (
     <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-6" onClick={onClose}>
       {villa ? (
-        <p className="text-white text-xl font-light">Myndbandið fannst ekki: {src}</p>
+        <p className="text-white text-xl font-light">Videoen blev ikke fundet: {src}</p>
       ) : (
         <video src={src} autoPlay controls playsInline onError={() => setVilla(true)}
           onClick={e => e.stopPropagation()} className="max-w-full max-h-full rounded-xl" />
@@ -266,6 +283,10 @@ function QR({ slod, staerd = 6, className = 'w-40 h-40' }) {
     : <div className={`${className} bg-gray-100`} />;
 }
 
+function Kassi({ children, className = '' }) {
+  return <div className={`bg-white rounded-xl shadow-sm border border-gray-100 p-6 ${className}`}>{children}</div>;
+}
+
 /* ---------- Spjöld barnanna (iPad) ---------- */
 
 // Gestgjafarnir: iPadinn á borðinu
@@ -277,26 +298,29 @@ function OrdaSpjald({ hopur, ord }) {
     <div className="min-h-screen">
       <LitaBordi hopur={hopur} titill="Jeres ord · I er værter 🏠" />
       <main className="max-w-2xl mx-auto px-6 py-8 space-y-6 fade-in">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 text-center">
+        <Kassi className="p-8 text-center">
           <Mynd ord={ord} className="h-64 w-full mx-auto" emojiStaerd="text-[10rem]" />
           <h1 className="text-6xl font-medium text-gray-800 mt-6 mb-6">{ord.ord}</h1>
           <HljodTakki hljod={ordHljod} merki="Lyt" stor />
           <p className="text-gray-500 font-light mt-4 text-lg">Lyt og sig ordet efter. Øv jer, til I alle kan sige det.</p>
-        </div>
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        </Kassi>
+        <Kassi>
           <p className="text-xl text-gray-700 font-light mb-4">
             Budbringerne peger på et billede og spørger <span className="font-medium">Hvað er þetta?</span>
           </p>
           <ul className="space-y-5 text-gray-600 font-light text-lg">
             <li className="flex flex-wrap items-center gap-3">Er det et andet billede end jeres? Så sig: <HljodTakki hljod={veitEkki} merki="Veit ekki." /></li>
-            <li>Er det <span className="font-medium">jeres</span> billede? Så sig ordet. Tryk bagefter på <span className="font-medium">Lyt</span> sammen, og vis skærmen, så de kan skrive ordet.</li>
+            <li>Er det <span className="font-medium">jeres</span> billede? Så sig ordet, og tryk på <span className="font-medium">Lyt</span> sammen med dem.</li>
             <li className="flex flex-wrap items-center gap-3">Budbringerne siger tak: <HljodTakki hljod={takk} merki="Takk!" /></li>
           </ul>
-        </div>
-        <p className="text-center text-gray-500 font-light text-lg">
-          Bliv ved bordet. Vis først billedet, når I har sagt ordet.
-          Når jeres egne budbringere kommer hjem, lærer de jer de andre ord.
-        </p>
+        </Kassi>
+        <Kassi className="text-center">
+          <p className="text-xl text-gray-700 font-light">Vis ikke skærmen! 🤫</p>
+          <p className="text-gray-500 font-light text-lg mt-2">
+            Budbringerne skal selv skrive ordet, som de tror, det staves. Kun I ved, hvordan jeres ord staves.
+            Når jeres egne budbringere kommer hjem, lærer de jer de andre ord.
+          </p>
+        </Kassi>
       </main>
     </div>
   );
@@ -310,22 +334,22 @@ function BudSpjald({ hopur }) {
     <div className="min-h-screen">
       <LitaBordi hopur={hopur} titill="Budbringere 🚶" />
       <main className="max-w-2xl mx-auto px-6 py-8 space-y-6 fade-in">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 text-center space-y-5">
+        <Kassi className="p-8 text-center space-y-5">
           <div className="text-7xl">❓</div>
           <div><HljodTakki hljod={spurning} merki="Hvað er þetta?" stor /></div>
           <div><HljodTakki hljod={takk} merki="Takk!" /></div>
           <p className="text-gray-500 font-light text-lg">Lyt og sig det efter.</p>
-        </div>
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        </Kassi>
+        <Kassi>
           <ol className="list-decimal ml-6 space-y-4 text-gray-600 font-light text-lg">
             <li>Tag arket med de seks billeder. Når Viðar giver signal, går I til næste bord med uret.</li>
             <li>Peg på et billede og spørg: <span className="font-medium">Hvað er þetta?</span></li>
             <li>Svarer de <span className="font-medium">Veit ekki</span>, så peg på et andet billede.</li>
-            <li>Når de siger ordet: sig <span className="font-medium">Takk!</span>, lyt på deres iPad og skriv ordet under billedet.</li>
-            <li>Når I har været ved alle fem borde, går I hjem og lærer jeres gruppe ordene.</li>
-            <li>Tæl bogstaverne i hvert ord, og skriv tallet i cirklen.</li>
+            <li>Når de siger ordet: sig <span className="font-medium">Takk!</span>, og lyt sammen med dem.</li>
+            <li>Skriv ordet under billedet, sådan som I tror, det staves.</li>
+            <li>Når I har været ved alle fem borde, går I hjem og lærer jeres gruppe ordene. Tæl bogstaverne, og skriv tallet i cirklen.</li>
           </ol>
-        </div>
+        </Kassi>
       </main>
     </div>
   );
@@ -382,15 +406,16 @@ function Hlid() {
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-5xl mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <a href="?" className="text-sm text-gray-400 hover:text-gray-600 font-light">← Yfirlit</a>
+            <a href="?" className="text-sm text-gray-400 hover:text-gray-600 font-light">← Overblik</a>
             <h1 className="text-4xl font-light text-gray-800">Porten hjem</h1>
             <p className="text-gray-500 font-light text-lg">
               {JOLASVEINN} skal bruge seks tryllord. Porten åbner kun, hvis I siger dem fra færrest til flest bogstaver.
             </p>
+            <p className="text-gray-400 font-light">Er I uenige om, hvordan et ord staves? Spørg værterne – de kender deres ord.</p>
           </div>
           <button onClick={() => setMyndband(MYNDBOND.upphaf)}
             className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">
-            ▶ Upphafsmyndband
+            ▶ Startvideo
           </button>
         </div>
       </header>
@@ -427,7 +452,7 @@ function Hlid() {
         ) : (
           <form onSubmit={senda} className="mt-8 flex flex-wrap items-center gap-3">
             <input ref={inntakRef} value={inntak} onChange={e => setInntak(e.target.value)}
-              placeholder="Skrifaðu orðið og ýttu á Enter"
+              placeholder="Skriv ordet, og tryk Enter"
               className="flex-1 min-w-[16rem] px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-light text-xl" />
             <span className="text-gray-400 font-light">{komin.length}/{ORD.length}</span>
           </form>
@@ -437,10 +462,10 @@ function Hlid() {
         <div className="mt-10 flex justify-end gap-6">
           {komin.length > 0 && !allt && (
             <button onClick={() => { setKomin(k => k.slice(0, -1)); setSkilabod(''); }}
-              className="text-sm text-gray-400 hover:text-gray-600 font-light">Taka síðasta orð til baka</button>
+              className="text-sm text-gray-400 hover:text-gray-600 font-light">Fortryd sidste ord</button>
           )}
           <button onClick={() => { setKomin([]); setSkilabod(''); }}
-            className="text-sm text-gray-400 hover:text-gray-600 font-light">Byrja upp á nýtt</button>
+            className="text-sm text-gray-400 hover:text-gray-600 font-light">Start forfra</button>
         </div>
       </main>
 
@@ -455,18 +480,18 @@ function Prentun() {
   const fraTolvu = window.location.protocol === 'file:';
   return (
     <div className="min-h-screen">
-      <Kennarahaus titill="Prenta spjöld og safnblöð"
-        undirtitill="Síða 1: sex borðspjöld gestgjafanna. Síður 2–7: safnblað sendiboðanna fyrir hvern hóp. Síða 8: yfirlit kennarans." />
+      <Kennarahaus titill="Print kort og ark"
+        undirtitill="Side 1: værternes seks bordkort. Side 2–7: budbringernes ark, ét pr. gruppe. Side 8: lærerens overblik." />
       <div className="no-print max-w-4xl mx-auto px-6 pt-6 space-y-3">
         {fraTolvu && (
           <p className="p-3 rounded-lg border bg-red-50 border-red-200 text-red-700 font-light">
-            Síðan er opnuð úr skrá á tölvunni. Opnaðu hana á malstodin.org áður en þú prentar, annars vísa kóðarnir á tölvuna þína.
+            Siden er åbnet fra en fil på computeren. Åbn den på malstodin.org, før du printer, ellers peger koderne på din computer.
           </p>
         )}
-        <p className="text-sm text-gray-500 font-light">Kóðarnir vísa á: {grunnslod()}</p>
+        <p className="text-sm text-gray-500 font-light">Koderne peger på: {grunnslod()}</p>
         <button onClick={() => window.print()}
           className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">
-          🖨️ Prenta
+          🖨️ Print
         </button>
       </div>
 
@@ -491,8 +516,8 @@ function Prentun() {
                 <div className="text-3xl font-medium" style={{ color: h.litur }}>{h.nafn} gruppe</div>
                 <div className="text-xl font-light text-gray-700">Budbringernes ark 🚶</div>
                 <p className="text-gray-600 font-light mt-2">
-                  Peg og spørg: <span className="font-medium">Hvað er þetta?</span> Skriv ordet under billedet.
-                  Tæl bogstaverne derhjemme, og skriv tallet i cirklen.
+                  Peg og spørg: <span className="font-medium">Hvað er þetta?</span> Skriv ordet under billedet,
+                  sådan som I tror, det staves. Tæl bogstaverne derhjemme, og skriv tallet i cirklen.
                 </p>
               </div>
               <QR slod={kortaslod(h.budKodi)} staerd={3} className="w-24 h-24 shrink-0" />
@@ -519,13 +544,14 @@ function Prentun() {
       {/* Síða 8: yfirlit kennarans */}
       <div className="ny-sida max-w-[190mm] mx-auto px-4 py-6">
         <div className="bg-white rounded-xl border border-gray-200 p-6">
-          <h2 className="text-lg font-medium text-gray-800 mb-4">Yfirlit kennarans</h2>
+          <h2 className="text-lg font-medium text-gray-800 mb-4">Lærerens overblik</h2>
           <table className="w-full text-left font-light text-gray-700 mb-6">
             <thead>
               <tr className="text-sm text-gray-500 border-b border-gray-200">
-                <th className="py-2 font-medium">Hópur</th>
-                <th className="py-2 font-medium">Hýsir orðið</th>
-                <th className="py-2 font-medium">Stafir</th>
+                <th className="py-2 font-medium">Gruppe</th>
+                <th className="py-2 font-medium">Er vært for</th>
+                <th className="py-2 font-medium">Betyder</th>
+                <th className="py-2 font-medium">Bogstaver</th>
               </tr>
             </thead>
             <tbody>
@@ -533,16 +559,17 @@ function Prentun() {
                 <tr key={h.nafn} className="border-b border-gray-100">
                   <td className="py-2" style={{ color: h.litur }}>{h.nafn}</td>
                   <td className="py-2">{ORD[i].ord}</td>
+                  <td className="py-2">{ORD[i].dansk}</td>
                   <td className="py-2">{stafir(ORD[i])}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <p className="font-light text-gray-700">
-            <span className="font-medium">Aðgangsþulan:</span> {RADAD.map(o => `${o.ord} (${stafir(o)})`).join(' – ')}
+            <span className="font-medium">Tryllordene:</span> {RADAD.map(o => `${o.ord} (${stafir(o)})`).join(' – ')}
           </p>
           <p className="font-light text-gray-500 text-sm mt-3">
-            Umferðirnar: sendiboðarnir færa sig eitt borð réttsælis á merki, fimm sinnum, og sleppa sínu eigin borði.
+            Runderne: på signal går budbringerne et bord videre med uret, fem gange, og springer deres eget bord over.
           </p>
         </div>
       </div>
@@ -571,16 +598,16 @@ function MaelingHluti({ titill, myndir }) {
 function Maeling() {
   return (
     <div className="min-h-screen">
-      <Kennarahaus titill="Mælingablað"
-        undirtitill="Eitt blað á barn: efri hlutinn í formælingunni, sá neðri í eftirmælingunni. Prentaðu 24 eintök og nokkur til vara." />
+      <Kennarahaus titill="Testark"
+        undirtitill="Ét ark pr. barn: øverste halvdel før legen, nederste halvdel efter. Print 24 eksemplarer og et par ekstra." />
       <div className="no-print max-w-4xl mx-auto px-6 pt-6 flex flex-wrap gap-3">
         <button onClick={() => window.print()}
           className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">
-          🖨️ Prenta
+          🖨️ Print
         </button>
         <a href="?s=lykill"
           className="px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm">
-          Svarlykill og lestrarröð →
+          Svarnøgle og læserækkefølge →
         </a>
       </div>
 
@@ -626,27 +653,27 @@ function Maeling() {
   );
 }
 
-function Lykill() {
-  const Hluti = ({ titill, myndir, lestur }) => (
+function LykilHluti({ titill, myndir, lestur }) {
+  return (
     <div className="kort bg-white rounded-xl border border-gray-200 p-6">
       <h2 className="text-lg font-medium text-gray-800 mb-3">{titill}</h2>
       <p className="font-light text-gray-700 mb-4">
-        <span className="font-medium">Lestu orðin í þessari röð (hvert tvisvar):</span>{' '}
+        <span className="font-medium">Læs ordene i denne rækkefølge, hvert ord to gange:</span>{' '}
         {lestur.map((id, i) => `${i + 1}. ${finnaOrd(id).ord}`).join('   ')}
       </p>
       <table className="w-full text-left font-light text-gray-700">
         <thead>
           <tr className="text-sm text-gray-500 border-b border-gray-200">
-            <th className="py-2 font-medium">Staða á blaðinu</th>
-            <th className="py-2 font-medium">Mynd</th>
-            <th className="py-2 font-medium">Rétt tala</th>
+            <th className="py-2 font-medium">Placering på arket</th>
+            <th className="py-2 font-medium">Billede</th>
+            <th className="py-2 font-medium">Rigtigt tal</th>
           </tr>
         </thead>
         <tbody>
           {myndir.map((id, i) => (
             <tr key={id} className="border-b border-gray-100">
-              <td className="py-2">{i < 3 ? 'efri' : 'neðri'} röð, {(i % 3) + 1}. mynd</td>
-              <td className="py-2">{finnaOrd(id).ord}</td>
+              <td className="py-2">{i < 3 ? 'øverste' : 'nederste'} række, {(i % 3) + 1}. billede</td>
+              <td className="py-2">{finnaOrd(id).ord} ({finnaOrd(id).dansk})</td>
               <td className="py-2 font-medium">{lestur.indexOf(id) + 1}</td>
             </tr>
           ))}
@@ -654,35 +681,129 @@ function Lykill() {
       </table>
     </div>
   );
+}
+
+function Lykill() {
   return (
     <div className="min-h-screen">
-      <Kennarahaus titill="Svarlykill og lestrarröð" undirtitill="Fyrir kennarann, ekki börnin" />
+      <Kennarahaus titill="Svarnøgle og læserækkefølge" undirtitill="Til læreren, ikke til børnene" />
       <div className="no-print max-w-4xl mx-auto px-6 pt-6">
         <button onClick={() => window.print()}
           className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">
-          🖨️ Prenta
+          🖨️ Print
         </button>
       </div>
       <div className="max-w-[190mm] mx-auto px-4 py-6 space-y-6">
-        <Hluti titill="Formæling (Før)" myndir={MAELING.forMyndir} lestur={MAELING.forLestur} />
-        <Hluti titill="Eftirmæling (Efter)" myndir={MAELING.eftirMyndir} lestur={MAELING.eftirLestur} />
+        <LykilHluti titill="Test før" myndir={MAELING.forMyndir} lestur={MAELING.forLestur} />
+        <LykilHluti titill="Test efter" myndir={MAELING.eftirMyndir} lestur={MAELING.eftirLestur} />
         <div className="kort bg-white rounded-xl border border-gray-200 p-6 font-light text-gray-700 space-y-2">
-          <h2 className="text-lg font-medium text-gray-800">Flokkun í eftirmælingunni</h2>
-          <p>Fyrir hvert barn: hópur, hlutverk og hvaða orð eru rétt. Orð hópsins sjálfs er <span className="font-medium">eigið orð</span>.
-            Hin fimm lærðu sendiboðarnir <span className="font-medium">beint</span> af öðrum hópum, en gestgjafarnir
-            <span className="font-medium"> af sínum eigin sendiboðum</span>.</p>
+          <h2 className="text-lg font-medium text-gray-800">Opdeling efter testen</h2>
+          <p>For hvert barn: gruppe, rolle og hvilke ord der er rigtige. Gruppens eget ord tæller som <span className="font-medium">eget ord</span>.
+            De fem andre ord lærte budbringerne <span className="font-medium">direkte</span> af de andre grupper, mens værterne
+            lærte dem <span className="font-medium">af deres egne budbringere</span>.</p>
           <table className="w-full text-left mt-2">
             <tbody>
               {HOPAR.map((h, i) => (
                 <tr key={h.nafn} className="border-b border-gray-100">
                   <td className="py-1" style={{ color: h.litur }}>{h.nafn}</td>
-                  <td className="py-1">eigið orð: {ORD[i].ord}</td>
+                  <td className="py-1">eget ord: {ORD[i].ord}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ---------- Om legen: dagskráin á dönsku fyrir Anne ---------- */
+
+function OmLegen() {
+  return (
+    <div className="min-h-screen">
+      <Kennarahaus titill={`${JOLASVEINN} skal hjem`} undirtitill="En islandsk juleleg for 2.c · tirsdag den 8. december" />
+      <main className="max-w-3xl mx-auto px-6 py-8 space-y-6 fade-in">
+        <Kassi>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Hvad handler det om?</h2>
+          <p className="font-light text-gray-700">
+            {JOLASVEINN}, den første af de 13 islandske julesvende, er taget for tidligt af sted og er faret vild i København.
+            Han kan kun komme hjem til Island, hvis børnene finder seks islandske tryllord til ham.
+            Legen er en del af mit kursus om AI og digitale værktøjer i sprogundervisning ved Stockholms Universitet.
+          </p>
+        </Kassi>
+
+        <Kassi>
+          <h2 className="text-lg font-medium text-gray-800 mb-3">Hvad lærer børnene?</h2>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 mb-4">
+            {ORD.map(o => (
+              <div key={o.id} className="text-center">
+                <Mynd ord={o} className="h-16 w-full" emojiStaerd="text-4xl" />
+                <div className="font-medium text-gray-800 mt-1">{o.ord}</div>
+                <div className="text-xs text-gray-500 font-light">{o.dansk}</div>
+              </div>
+            ))}
+          </div>
+          <ul className="list-disc ml-5 space-y-1 font-light text-gray-700">
+            <li>Seks islandske ord, som hver har noget med en julesvend at gøre.</li>
+            <li>
+              {SETNINGAR.map((s, i) => (
+                <span key={s.id}><span className="font-medium">{s.texti}</span> ({s.dansk}){i < SETNINGAR.length - 1 ? ', ' : ''}</span>
+              ))}
+            </li>
+            <li>At spørge, lytte og lære hinanden noget.</li>
+          </ul>
+        </Kassi>
+
+        <Kassi>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Grupperne</h2>
+          <p className="font-light text-gray-700">
+            Seks grupper med fire elever og én iPad. I hver gruppe er der to <span className="font-medium">budbringere</span>,
+            som går rundt sammen, og to <span className="font-medium">værter</span>, som bliver ved bordet.
+            Værterne kender gruppens eget ord, og kun de ved, hvordan det staves. Budbringerne skriver ordene,
+            som de tror, de staves, så der er noget at snakke om ved porten til sidst.
+          </p>
+          <p className="font-light text-gray-700 mt-3">
+            Det vil være en stor hjælp, hvis du sætter grupperne og vælger budbringerne, for du kender børnene.
+            Generte børn har det ofte bedst som værter, hvor de er to sammen og ikke skal gå rundt.
+          </p>
+        </Kassi>
+
+        <Kassi>
+          <h2 className="text-lg font-medium text-gray-800 mb-3">Forløb (forslag, kan rykkes)</h2>
+          <table className="w-full text-left font-light text-gray-700">
+            <tbody>
+              {DAGSKRA.map(([tid, hvad, texti]) => (
+                <tr key={tid} className="border-b border-gray-100 align-top">
+                  <td className="py-2 pr-4 whitespace-nowrap text-gray-500">{tid}</td>
+                  <td className="py-2 pr-4 font-medium whitespace-nowrap">{hvad}</td>
+                  <td className="py-2">{texti}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Kassi>
+
+        <Kassi>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Børnenes data</h2>
+          <p className="font-light text-gray-700">
+            Ingen login, ingen navne og ingen data om børnene. Testen er anonym: børnene tegner et juletegn i stedet for at skrive
+            deres navn. Billeder kun med jeres tilladelse og kun af hænder og materialer, aldrig ansigter.
+          </p>
+        </Kassi>
+
+        <Kassi>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Hvad har vi brug for?</h2>
+          <ul className="list-disc ml-5 space-y-1 font-light text-gray-700">
+            <li>Seks opladede iPads på skolens net, som kan åbne malstodin.org. Kan vi teste det inden?</li>
+            <li>Projektor eller skærm med lyd.</li>
+            <li>Seks gruppeborde.</li>
+            <li>Dit sædvanlige stille-signal.</li>
+            <li>Grupperne og budbringerne.</li>
+          </ul>
+          <p className="font-light text-gray-500 mt-4">Mange hilsner, Viðar</p>
+        </Kassi>
+      </main>
     </div>
   );
 }
@@ -713,12 +834,12 @@ function HljodLina({ id, texti }) {
   };
 
   const merki = {
-    athuga: ['Athuga …', 'text-gray-400'],
-    til: ['Skráin er komin', 'text-green-700'],
-    vantar: ['Vantar – Azure les', 'text-amber-700'],
-    saeki: ['Sæki …', 'text-gray-400'],
-    sott: ['Sótt – settu í möppuna', 'text-blue-700'],
-    villa: ['Speak-fallið svaraði ekki', 'text-red-700'],
+    athuga: ['Tjekker …', 'text-gray-400'],
+    til: ['Filen er der', 'text-green-700'],
+    vantar: ['Mangler – Azure læser op', 'text-amber-700'],
+    saeki: ['Henter …', 'text-gray-400'],
+    sott: ['Hentet – læg den i mappen', 'text-blue-700'],
+    villa: ['Oplæsningen svarede ikke', 'text-red-700'],
   }[stada];
 
   return (
@@ -731,7 +852,7 @@ function HljodLina({ id, texti }) {
         <span className={`text-sm font-light ${merki[1]}`}>{merki[0]}</span>
         <button onClick={saekja} disabled={stada === 'saeki'}
           className="px-4 py-2 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm disabled:opacity-50">
-          Sækja mp3
+          Hent mp3
         </button>
       </div>
     </div>
@@ -751,32 +872,33 @@ function Flis({ href, takn, titill, texti }) {
 function Yfirlit() {
   return (
     <div className="min-h-screen">
-      <Kennarahaus titill="Jólasveinninn kemst heim" undirtitill={`Ratleikur fyrir 2.c · ${JOLASVEINN} · stjórnborð kennara`} tilBaka={false} />
+      <Kennarahaus titill={`${JOLASVEINN} skal hjem`} undirtitill="Juleleg for 2.c · lærerens overblik" tilBaka={false} />
       <main className="max-w-4xl mx-auto px-6 py-8 space-y-6 fade-in">
         {jafnlong && (
           <p className="p-3 rounded-lg border bg-red-50 border-red-200 text-red-700 font-light">
-            Tvö orð eru jafnlöng, svo aðgangsþulan hefur enga eina rétta röð. Breyttu orðalistanum.
+            To ord har lige mange bogstaver, så tryllordene har ingen entydig rækkefølge. Ret ordlisten.
           </p>
         )}
         <div className="grid sm:grid-cols-2 gap-4">
-          <Flis href="?s=hlid" takn="🔓" titill="Hliðið" texti="Á skjávarpann: myndböndin og aðgangsþulan" />
-          <Flis href="?s=prenta" takn="🖨️" titill="Spjöld og safnblöð" texti="Borðspjöld, safnblöð sendiboðanna og yfirlit" />
-          <Flis href="?s=maeling" takn="📝" titill="Mælingablað" texti="Før og Efter á sama blaði, eitt á barn" />
-          <Flis href="?s=lykill" takn="🔑" titill="Svarlykill" texti="Lestrarröð og rétt svör" />
+          <Flis href="?s=om" takn="📖" titill="Om legen" texti="Idé, forløb, grupper og hvad vi har brug for" />
+          <Flis href="?s=hlid" takn="🔓" titill="Porten" texti="Til projektoren: videoerne og tryllordene" />
+          <Flis href="?s=prenta" takn="🖨️" titill="Kort og ark" texti="Bordkort, budbringernes ark og overblik" />
+          <Flis href="?s=maeling" takn="📝" titill="Testark" texti="Før og efter på samme ark, ét pr. barn" />
+          <Flis href="?s=lykill" takn="🔑" titill="Svarnøgle" texti="Læserækkefølge og rigtige svar" />
         </div>
 
         <section className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-          <h2 className="text-lg font-medium text-gray-800 mb-2">Hóparnir</h2>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Grupperne</h2>
           <p className="text-sm text-gray-500 font-light mb-4">
-            Aðgangsþulan: {RADAD.map(o => `${o.ord} (${stafir(o)})`).join(' – ')}
+            Tryllordene: {RADAD.map(o => `${o.ord} (${stafir(o)})`).join(' – ')}
           </p>
           <table className="w-full text-left font-light text-gray-700">
             <thead>
               <tr className="text-sm text-gray-500 border-b border-gray-200">
-                <th className="py-2 font-medium">Hópur</th>
-                <th className="py-2 font-medium">Gestgjafaspjald</th>
-                <th className="py-2 font-medium">Stafir</th>
-                <th className="py-2 font-medium">Sendiboðar</th>
+                <th className="py-2 font-medium">Gruppe</th>
+                <th className="py-2 font-medium">Værternes kort</th>
+                <th className="py-2 font-medium">Bogstaver</th>
+                <th className="py-2 font-medium">Budbringere</th>
               </tr>
             </thead>
             <tbody>
@@ -785,7 +907,7 @@ function Yfirlit() {
                   <td className="py-2" style={{ color: h.litur }}>{h.nafn}</td>
                   <td className="py-2"><a className="text-blue-600 hover:underline" href={`?k=${h.ordKodi}`}>{ORD[i].ord}</a></td>
                   <td className="py-2">{stafir(ORD[i])}</td>
-                  <td className="py-2"><a className="text-blue-600 hover:underline" href={`?k=${h.budKodi}`}>opna</a></td>
+                  <td className="py-2"><a className="text-blue-600 hover:underline" href={`?k=${h.budKodi}`}>åbn</a></td>
                 </tr>
               ))}
             </tbody>
@@ -793,11 +915,11 @@ function Yfirlit() {
         </section>
 
         <section className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-          <h2 className="text-lg font-medium text-gray-800 mb-2">Hljóð</h2>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Lyd</h2>
           <p className="text-sm text-gray-500 font-light mb-4">
-            Spjöldin nota mp3-skrár úr {MAPPA} ef þær eru til, annars les Azure í gegnum speak-fallið.
-            Sæktu skrárnar hér og settu þær í möppuna, svo leikurinn verði ekki háður speak-fallinu á sjálfan daginn.
-            Eigin upptökur með sama skráarnafni virka líka.
+            Kortene bruger mp3-filer fra mappen, hvis de findes, ellers læser Azure ordet op.
+            Hent filerne her, og læg dem i mappen, så legen ikke afhænger af oplæsningen på dagen.
+            Egne optagelser med samme filnavn virker også.
           </p>
           {[...ORD.map(o => ({ id: o.id, texti: o.ord })), ...SETNINGAR].map(h => (
             <HljodLina key={h.id} id={h.id} texti={h.texti} />
@@ -805,15 +927,15 @@ function Yfirlit() {
         </section>
 
         <section className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-          <h2 className="text-lg font-medium text-gray-800 mb-2">Myndir og myndbönd</h2>
+          <h2 className="text-lg font-medium text-gray-800 mb-2">Billeder og videoer</h2>
           <p className="text-sm text-gray-500 font-light mb-1">
-            Síðan leitar að skránum hér: <span className="font-medium text-gray-700 break-all">{new URL(MAPPA, window.location.href).href}</span>
+            Siden leder efter filerne her: <span className="font-medium text-gray-700 break-all">{new URL(MAPPA, window.location.href).href}</span>
           </p>
-          <p className="text-sm text-gray-500 font-light mb-3">Smelltu á skráarnafn til að prófa hvort skráin finnst. Á meðan mynd vantar birtist táknið.</p>
+          <p className="text-sm text-gray-500 font-light mb-3">Klik på et filnavn for at se, om filen findes. Mens et billede mangler, vises symbolet.</p>
           {window.location.protocol === 'file:' && (
             <p className="mb-3 p-3 rounded-lg border bg-amber-50 border-amber-200 text-amber-700 font-light text-sm">
-              Síðan er opnuð úr skrá á tölvunni. Myndir og myndbönd virka ef media-mappan er í sömu möppu og jolaleikur.html,
-              en hljóðið frá Azure virkar aðeins á malstodin.org.
+              Siden er åbnet fra en fil på computeren. Billeder og videoer virker, hvis media-mappen ligger ved siden af
+              jolaleikur.html, men oplæsningen fra Azure virker kun på malstodin.org.
             </p>
           )}
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
@@ -825,7 +947,7 @@ function Yfirlit() {
             ))}
           </div>
           <p className="text-sm text-gray-500 font-light mt-4">
-            Myndbönd:{' '}
+            Videoer:{' '}
             <a href={MYNDBOND.upphaf} target="_blank" className="text-blue-600 hover:underline">upphaf.mp4</a> og{' '}
             <a href={MYNDBOND.lok} target="_blank" className="text-blue-600 hover:underline">lok.mp4</a>
           </p>
@@ -856,6 +978,7 @@ function App() {
     return <Ovitad />;
   }
   const s = p.get('s');
+  if (s === 'om') return <OmLegen />;
   if (s === 'hlid') return <Hlid />;
   if (s === 'prenta') return <Prentun />;
   if (s === 'maeling') return <Maeling />;
