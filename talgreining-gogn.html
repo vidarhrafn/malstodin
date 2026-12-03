@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="is">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Talgreiningartilraun – gögn</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(to bottom, #f8f7f4 0%, #e8e6e1 100%);
+      min-height: 100vh;
+    }
+    th, td { padding: 0.5rem 0.75rem; text-align: left; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <header class="bg-white shadow-sm border-b border-gray-200">
+    <div class="max-w-4xl mx-auto px-6 py-8">
+      <a href="/stjornbord.html" class="text-sm text-gray-500 hover:text-gray-700 mb-2 inline-block font-light">← Stjórnborð</a>
+      <h1 class="text-3xl font-light text-gray-800 mb-2">Skilur tölvan þig? – gögn</h1>
+      <p class="text-gray-500 text-sm font-light">Talgreiningartilraun: orðavilluhlutfall (WER) eftir móðurmáli. Aðeins fyrsta tilraun hverrar setningar er talin í yfirlitinu.</p>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-6 py-8">
+    <div id="loading" class="text-gray-500 font-light">Hleð…</div>
+
+    <div id="login" class="bg-white rounded-xl shadow-sm border border-gray-100 p-6" style="display:none">
+      <p class="text-gray-700 font-light mb-4">Skráðu þig inn sem kennari til að sjá gögnin.</p>
+      <button id="btn-google" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">Skrá inn með Google</button>
+      <p id="login-err" class="mt-3 text-sm text-red-600 font-light"></p>
+    </div>
+
+    <div id="app" style="display:none" class="space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="btn-refresh" class="px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm">Uppfæra</button>
+          <button id="btn-csv" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">Sækja CSV</button>
+          <button id="btn-json" class="px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm">Sækja JSON (fyrir greiningu)</button>
+          <button id="btn-logout" class="ml-auto text-sm text-gray-500 hover:text-gray-700 font-light">Skrá út</button>
+        </div>
+        <p id="stats" class="mt-4 text-sm text-gray-500 font-light"></p>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 overflow-x-auto">
+        <h2 class="text-lg font-medium text-gray-800 mb-4">Eftir móðurmáli</h2>
+        <table class="w-full text-sm font-light">
+          <thead class="text-gray-500 border-b border-gray-100">
+            <tr><th>Móðurmál</th><th class="num">Þátttakendur</th><th class="num">Upptökur</th><th class="num">WER Azure</th><th class="num">WER OpenAI</th></tr>
+          </thead>
+          <tbody id="by-l1"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 overflow-x-auto">
+        <h2 class="text-lg font-medium text-gray-800 mb-4">Eftir setningu</h2>
+        <table class="w-full text-sm font-light">
+          <thead class="text-gray-500 border-b border-gray-100">
+            <tr><th>Setning</th><th class="num">Upptökur</th><th class="num">WER Azure</th><th class="num">WER OpenAI</th></tr>
+          </thead>
+          <tbody id="by-sentence"></tbody>
+        </table>
+      </div>
+
+      <p class="text-xs text-gray-400 font-light">WER = (útskipt + brottfallin + innskotin orð) / orð í setningunni. 0 = fullkomin uppskrift. Fáar upptökur á hvert móðurmál gefa aðeins vísbendingu, ekki niðurstöðu.</p>
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+    import { getAuth, onAuthStateChanged, signOut, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDhmWC3YG-eJqTQgTj3otO7tLdo1Zjzh-4",
+      authDomain: "malstodin-90f85.firebaseapp.com",
+      projectId: "malstodin-90f85",
+      storageBucket: "malstodin-90f85.firebasestorage.app",
+      messagingSenderId: "190485777754",
+      appId: "1:190485777754:web:070d4a35eaa9d65e8b3763"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    let RECORDS = [];
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pct = (v) => v == null ? '–' : (v * 100).toFixed(0) + '%';
+    const mean = (xs) => { const v = xs.filter(x => typeof x === 'number'); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const l1Of = (r) => r.l1 === 'Annað' && r.l1_other ? `Annað: ${r.l1_other}` : (r.l1 || '?');
+
+    async function api(name, body = {}) {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/.netlify/functions/' + name, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Villa kom upp');
+      return json;
+    }
+
+    function render() {
+      const first = RECORDS.filter(r => r.attempt === 1);
+      const people = new Set(RECORDS.map(r => r.participant));
+      $('stats').textContent = `${RECORDS.length} upptökur alls (${first.length} fyrstu tilraunir) frá ${people.size} þátttakendum.`;
+
+      const groups = new Map();
+      first.forEach(r => {
+        const k = l1Of(r);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(r);
+      });
+      $('by-l1').innerHTML = [...groups.entries()]
+        .sort((a, b) => b[1].length - a[1].length)
+        .map(([k, rs]) => `<tr class="border-b border-gray-50">
+          <td>${esc(k)}</td>
+          <td class="num">${new Set(rs.map(r => r.participant)).size}</td>
+          <td class="num">${rs.length}</td>
+          <td class="num">${pct(mean(rs.map(r => r.wer_azure && r.wer_azure.wer)))}</td>
+          <td class="num">${pct(mean(rs.map(r => r.wer_openai && r.wer_openai.wer)))}</td>
+        </tr>`).join('') || '<tr><td colspan="5" class="text-gray-400">Engin gögn enn.</td></tr>';
+
+      const bySent = new Map();
+      first.forEach(r => {
+        if (!bySent.has(r.sentence_id)) bySent.set(r.sentence_id, { prompt: r.prompt, rs: [] });
+        bySent.get(r.sentence_id).rs.push(r);
+      });
+      $('by-sentence').innerHTML = [...bySent.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([id, { prompt, rs }]) => `<tr class="border-b border-gray-50">
+          <td>${esc(prompt)}</td>
+          <td class="num">${rs.length}</td>
+          <td class="num">${pct(mean(rs.map(r => r.wer_azure && r.wer_azure.wer)))}</td>
+          <td class="num">${pct(mean(rs.map(r => r.wer_openai && r.wer_openai.wer)))}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="text-gray-400">Engin gögn enn.</td></tr>';
+    }
+
+    async function load() {
+      $('stats').textContent = 'Sæki gögn…';
+      try {
+        const data = await api('stt-export');
+        RECORDS = data.records || [];
+        render();
+      } catch (e) {
+        $('stats').textContent = 'Villa: ' + e.message;
+      }
+    }
+
+    function download(name, content, type) {
+      const blob = new Blob([content], { type });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    function toCsv() {
+      const cols = [
+        ['created_at', r => r.created_at], ['participant', r => r.participant], ['group', r => r.group],
+        ['l1', r => r.l1], ['l1_other', r => r.l1_other], ['years_in_iceland', r => r.years_in_iceland],
+        ['device', r => r.device], ['attempt', r => r.attempt], ['duration_s', r => r.duration_s],
+        ['sentence_id', r => r.sentence_id], ['prompt', r => r.prompt],
+        ['azure_status', r => r.azure && r.azure.status], ['azure_text', r => r.azure && r.azure.lexical],
+        ['azure_confidence', r => r.azure && r.azure.confidence], ['wer_azure', r => r.wer_azure && r.wer_azure.wer],
+        ['openai_model', r => r.openai && r.openai.model], ['openai_text', r => r.openai && r.openai.text],
+        ['wer_openai', r => r.wer_openai && r.wer_openai.wer],
+        ['azure_error', r => r.azure && r.azure.error], ['openai_error', r => r.openai && r.openai.error],
+      ];
+      const cell = (v) => { const s = v == null ? '' : String(v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const lines = [cols.map(c => c[0]).join(';'), ...RECORDS.map(r => cols.map(c => cell(c[1](r))).join(';'))];
+      return '﻿' + lines.join('\n'); // BOM svo Excel sýni íslenska stafi rétt
+    }
+
+    const stamp = () => new Date().toISOString().slice(0, 10);
+    $('btn-refresh').onclick = load;
+    $('btn-csv').onclick = () => download(`talgreining-${stamp()}.csv`, toCsv(), 'text/csv;charset=utf-8');
+    $('btn-json').onclick = () => download(`talgreining-${stamp()}.json`, JSON.stringify(RECORDS, null, 2), 'application/json');
+    $('btn-logout').onclick = () => signOut(auth);
+    $('btn-google').onclick = async () => {
+      $('login-err').textContent = '';
+      try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+      catch { $('login-err').textContent = 'Villa við Google-innskráningu.'; }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+      $('loading').style.display = 'none';
+      if (!user) { $('login').style.display = 'block'; $('app').style.display = 'none'; return; }
+      $('login').style.display = 'none';
+      $('app').style.display = 'block';
+      await load();
+    });
+  </script>
+</body>
+</html>
