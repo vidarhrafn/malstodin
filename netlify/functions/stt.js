@@ -18,7 +18,8 @@
 
 const { admin, db } = require('./_shared/firebase');
 
-const PILOT_VERSION = 'v1';
+// v1.1: samsett orð („smá stund“ = „smástund“) teljast ekki lengur villa
+const PILOT_VERSION = 'v1.1';
 
 // Setningarnar eru geymdar hér svo nemandi geti ekki sent annan „réttan texta“ en þann sem hann las.
 // Hver setning prófar eitthvað í framburði sem L2-nemendum reynist oft erfitt.
@@ -63,9 +64,26 @@ function words(text) {
 
 // Levenshtein á orðum með bakrakningu: skilar fjölda útskiptinga, brottfalla og innskota
 // ásamt röðun (ref/hyp/op) sem nýtist í villugreiningu eftir framburðaratriðum.
+// Samsett orð: „smá stund“ og „smástund“ eru sama svarið, bara ólík stafsetning.
+// Ef orð í uppskriftinni er tvö samliggjandi orð úr setningunni skrifuð saman er því skipt,
+// og ef tvö samliggjandi orð í uppskriftinni mynda saman eitt orð úr setningunni eru þau sameinuð.
+// Annars telur útreikningurinn tvær villur (brottfall + útskipti) fyrir eitthvað sem heyrðist rétt.
+function alignCompounds(r, h) {
+  const splits = new Map();   // „smástund“ → ['smá', 'stund']
+  for (let i = 0; i + 1 < r.length; i++) splits.set(r[i] + r[i + 1], [r[i], r[i + 1]]);
+  const refWords = new Set(r);
+  const out = [];
+  for (let j = 0; j < h.length; j++) {
+    if (!refWords.has(h[j]) && splits.has(h[j])) { out.push(...splits.get(h[j])); continue; }
+    if (j + 1 < h.length && !refWords.has(h[j]) && refWords.has(h[j] + h[j + 1])) { out.push(h[j] + h[j + 1]); j++; continue; }
+    out.push(h[j]);
+  }
+  return out;
+}
+
 function wordErrorRate(reference, hypothesis) {
   const r = words(reference);
-  const h = words(hypothesis);
+  const h = alignCompounds(r, words(hypothesis));
   const rows = r.length + 1, cols = h.length + 1;
   const d = Array.from({ length: rows }, () => new Array(cols).fill(0));
   for (let i = 0; i < rows; i++) d[i][0] = i;
