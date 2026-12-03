@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="is">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Skilur tölvan þig? – Málstöðin</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(to bottom, #f8f7f4 0%, #e8e6e1 100%);
+      min-height: 100vh;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.4s ease both; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // ── Stillingar ───────────────────────────────────────────────
+    const MAX_SECONDS = 20;     // upptaka stöðvast sjálfkrafa
+    const MIN_SECONDS = 0.6;    // styttri upptaka telst mistök
+    const MAX_ATTEMPTS = 2;     // nemandi má lesa hverja setningu tvisvar
+
+    const L1_OPTIONS = [
+      'Albanska', 'Arabíska', 'Enska', 'Filippseysk mál (tagalog o.fl.)', 'Íslenska', 'Kínverska',
+      'Kúrdíska', 'Lettneska', 'Litháíska', 'Persneska (farsí, darí)', 'Portúgalska', 'Pólska',
+      'Rúmenska', 'Rússneska', 'Sómalska', 'Spænska', 'Taílenska', 'Tígrinja', 'Úkraínska', 'Víetnamska',
+    ].sort((a, b) => a.localeCompare(b, 'is'));
+
+    const YEARS_OPTIONS = ['Minna en 1 ár', '1–2 ár', '3–5 ár', 'Meira en 5 ár', 'Alla ævi'];
+
+    const GROUP_OPTIONS = [
+      { id: 'isat1ia', label: 'ÍSAT1ÍA' },
+      { id: 'isat1ic', label: 'ÍSAT1ÍC' },
+      { id: 'isat2ib', label: 'ÍSAT2ÍB' },
+      { id: 'kennari', label: 'Kennari / samanburður' },
+      { id: 'annad',   label: 'Annað' },
+    ];
+
+    const params = new URLSearchParams(window.location.search);
+
+    // ── Hjálparföll ──────────────────────────────────────────────
+    function newParticipantId() {
+      const a = new Uint8Array(6);
+      crypto.getRandomValues(a);
+      return Array.from(a, b => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
+    }
+
+    function getParticipantId() {
+      try {
+        const existing = sessionStorage.getItem('stt_participant');
+        if (existing) return existing;
+        const id = newParticipantId();
+        sessionStorage.setItem('stt_participant', id);
+        return id;
+      } catch {
+        return newParticipantId();
+      }
+    }
+
+    function deviceLabel() {
+      const ua = navigator.userAgent;
+      const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /CrOS/.test(ua) ? 'ChromeOS'
+        : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Annað';
+      const br = /Edg\//.test(ua) ? 'Edge' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /CriOS|Chrome/.test(ua) ? 'Chrome'
+        : /Safari/.test(ua) ? 'Safari' : 'Annar';
+      return `${os} · ${br}`;
+    }
+
+    async function callStt(body) {
+      const r = await fetch('/.netlify/functions/stt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || data.error) throw new Error(data.error || `HTTP ${r.status}`);
+      return data;
+    }
+
+    // Upptaka (webm/opus eða mp4) → WAV 16 kHz mónó, PCM16. Azure tekur aðeins við WAV eða OGG.
+    function encodeWav(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);              // PCM
+      view.setUint16(22, 1, true);              // mónó
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true); // bætir á sekúndu
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+      let off = 44;
+      for (let i = 0; i < samples.length; i++, off += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      }
+      return new Uint8Array(buffer);
+    }
+
+    async function blobToWav16k(blob) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      const arrayBuf = await blob.arrayBuffer();
+      const decoded = await new Promise((resolve, reject) => ctx.decodeAudioData(arrayBuf, resolve, reject));
+      ctx.close && ctx.close();
+      const rate = 16000;
+      const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const off = new OfflineCtx(1, Math.max(1, Math.ceil(decoded.duration * rate)), rate);
+      const src = off.createBufferSource();
+      src.buffer = decoded;
+      src.connect(off.destination);
+      src.start(0);
+      const rendered = await off.startRendering();
+      return { wav: encodeWav(rendered.getChannelData(0), rate), duration: decoded.duration };
+    }
+
+    function toBase64(bytes) {
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(binary);
+    }
+
+    // ── Íhlutir ──────────────────────────────────────────────────
+    const ProgressBar = ({ current, total }) => (
+      <div className="flex items-center gap-3 mb-6">
+        {Array.from({ length: total }).map((_, i) => (
+          <div key={i} className={`h-1.5 flex-1 rounded-full transition-all duration-500
+            ${i < current ? 'bg-green-500' : i === current ? 'bg-blue-400' : 'bg-gray-200'}`} />
+        ))}
+        <span className="text-xs text-gray-400 font-light whitespace-nowrap">{current}/{total}</span>
+      </div>
+    );
+
+    const Card = ({ children, className = '' }) => (
+      <div className={`bg-white rounded-xl shadow-sm border border-gray-100 p-6 fade-in ${className}`}>{children}</div>
+    );
+
+    const Notice = ({ tone = 'amber', children }) => {
+      const tones = {
+        amber: 'bg-amber-50 border-amber-200 text-amber-700',
+        red: 'bg-red-50 border-red-200 text-red-700',
+        blue: 'bg-blue-50 border-blue-200 text-blue-700',
+      };
+      return <div className={`p-3 rounded-lg border text-sm font-light ${tones[tone]}`}>{children}</div>;
+    };
+
+    // ── 1. Kynning og samþykki ───────────────────────────────────
+    function Intro({ onStart, needCode, code, setCode, codeError, checking }) {
+      const [agree, setAgree] = useState(false);
+      const [english, setEnglish] = useState(false);
+      return (
+        <Card>
+          <h2 className="text-lg font-medium text-gray-800 mb-3">Hvað gerist?</h2>
+          <div className="space-y-3 text-gray-700 font-light leading-relaxed">
+            <p>Þú lest <strong className="font-medium">10 stuttar setningar</strong> upphátt. Tölva reynir að skrifa upp það sem þú segir.</p>
+            <p>Við viljum vita hvort tölvan skilur fólk með ólík móðurmál jafn vel. <strong className="font-medium">Þetta er ekki próf</strong> og hefur engin áhrif á einkunn.</p>
+            <p>Þú skrifar ekki nafnið þitt. <strong className="font-medium">Hljóðið er ekki geymt.</strong> Við geymum bara textann sem tölvan skrifar, móðurmálið þitt og hve lengi þú hefur búið á Íslandi. Upptakan er send til Microsoft og OpenAI, sem skrifa hana upp.</p>
+            <p>Þú mátt hætta hvenær sem er.</p>
+          </div>
+
+          <button onClick={() => setEnglish(!english)}
+            className="mt-4 text-sm text-blue-600 hover:text-blue-700 font-light">
+            {english ? '▾' : '▸'} In English
+          </button>
+          {english && (
+            <div className="mt-2 space-y-2 text-sm text-gray-600 font-light leading-relaxed bg-gray-50 rounded-lg p-4 fade-in">
+              <p>You will read 10 short sentences aloud. A computer tries to write down what you say.</p>
+              <p>We want to find out whether speech recognition understands people with different first languages equally well. This is not a test and does not affect your grade.</p>
+              <p>You do not write your name. The audio is not stored. We only keep the text the computer writes, your first language and how long you have lived in Iceland. The recording is sent to Microsoft and OpenAI to be transcribed.</p>
+              <p>You can stop at any time.</p>
+            </div>
+          )}
+
+          {needCode && (
+            <div className="mt-6">
+              <label className="block text-sm text-gray-600 font-light mb-2">Aðgangskóði frá kennaranum</label>
+              <input value={code} onChange={e => setCode(e.target.value)}
+                className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-light" />
+            </div>
+          )}
+          {codeError && <div className="mt-4"><Notice tone="red">{codeError}</Notice></div>}
+
+          <label className="mt-6 flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-1 w-5 h-5" />
+            <span className="text-gray-700 font-light">Ég vil taka þátt. <span className="text-gray-400">(I want to take part.)</span></span>
+          </label>
+
+          <div className="mt-6 flex justify-end">
+            <button onClick={onStart} disabled={!agree || checking || (needCode && !code.trim())}
+              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors font-light">
+              {checking ? 'Augnablik…' : 'Byrja →'}
+            </button>
+          </div>
+        </Card>
+      );
+    }
+
+    // ── 2. Bakgrunnur ────────────────────────────────────────────
+    function Background({ initialGroup, onDone }) {
+      const [l1, setL1] = useState('');
+      const [l1Other, setL1Other] = useState('');
+      const [years, setYears] = useState('');
+      const [group, setGroup] = useState(initialGroup || '');
+      const ready = l1 && (l1 !== 'Annað' || l1Other.trim()) && years && group;
+
+      return (
+        <Card>
+          <h2 className="text-lg font-medium text-gray-800 mb-6">Um þig</h2>
+
+          <label className="block text-sm text-gray-600 font-light mb-2">Hvert er móðurmálið þitt? <span className="text-gray-400">(First language)</span></label>
+          <select value={l1} onChange={e => setL1(e.target.value)}
+            className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-light bg-white">
+            <option value="">Veldu…</option>
+            {L1_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+            <option value="Annað">Annað (other)</option>
+          </select>
+          {l1 === 'Annað' && (
+            <input value={l1Other} onChange={e => setL1Other(e.target.value)} placeholder="Hvaða mál? (Which language?)"
+              className="mt-3 w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-light fade-in" />
+          )}
+          <p className="mt-2 text-xs text-gray-400 font-light">Ef þú átt tvö móðurmál, veldu það sem þú talar mest heima.</p>
+
+          <label className="block text-sm text-gray-600 font-light mt-6 mb-2">Hvað hefur þú búið lengi á Íslandi? <span className="text-gray-400">(Years in Iceland)</span></label>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {YEARS_OPTIONS.map(o => (
+              <button key={o} onClick={() => setYears(o)}
+                className={`px-3 py-2 rounded-lg border-2 text-sm font-light transition-colors
+                  ${years === o ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                {o}
+              </button>
+            ))}
+          </div>
+
+          {!initialGroup && (
+            <>
+              <label className="block text-sm text-gray-600 font-light mt-6 mb-2">Hópur</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {GROUP_OPTIONS.map(g => (
+                  <button key={g.id} onClick={() => setGroup(g.id)}
+                    className={`px-3 py-2 rounded-lg border-2 text-sm font-light transition-colors
+                      ${group === g.id ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="mt-8 flex justify-end">
+            <button disabled={!ready} onClick={() => onDone({ l1, l1Other: l1 === 'Annað' ? l1Other.trim() : '', years, group })}
+              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors font-light">
+              Halda áfram →
+            </button>
+          </div>
+        </Card>
+      );
+    }
+
+    // ── 3. Lestur ────────────────────────────────────────────────
+    function Reader({ sentences, meta, code, participant, onFinish }) {
+      const [index, setIndex] = useState(0);
+      const [attempt, setAttempt] = useState(1);
+      const [phase, setPhase] = useState('idle'); // idle | recording | processing | result
+      const [seconds, setSeconds] = useState(0);
+      const [heard, setHeard] = useState(null);
+      const [error, setError] = useState('');
+      const [results, setResults] = useState([]);
+
+      const recRef = useRef(null);
+      const streamRef = useRef(null);
+      const chunksRef = useRef([]);
+      const startRef = useRef(0);
+      const timerRef = useRef(null);
+
+      const sentence = sentences[index];
+
+      useEffect(() => () => stopTracks(), []);
+
+      function stopTracks() {
+        clearInterval(timerRef.current);
+        if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
+      }
+
+      async function startRecording() {
+        setError('');
+        setHeard(null);
+        if (!navigator.mediaDevices || !window.MediaRecorder) {
+          setError('Þessi vafri styður ekki upptöku. Prófaðu Chrome eða Safari.');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          streamRef.current = stream;
+          const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+            .find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+          const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+          chunksRef.current = [];
+          rec.ondataavailable = e => { if (e.data && e.data.size) chunksRef.current.push(e.data); };
+          rec.onstop = handleStop;
+          recRef.current = rec;
+          rec.start();
+          startRef.current = Date.now();
+          setSeconds(0);
+          setPhase('recording');
+          timerRef.current = setInterval(() => {
+            const s = (Date.now() - startRef.current) / 1000;
+            setSeconds(s);
+            if (s >= MAX_SECONDS) stopRecording();
+          }, 200);
+        } catch (e) {
+          stopTracks();
+          setError('Vafrinn fékk ekki aðgang að hljóðnemanum. Leyfðu hljóðnema í stillingum vafrans og reyndu aftur.');
+        }
+      }
+
+      function stopRecording() {
+        clearInterval(timerRef.current);
+        const rec = recRef.current;
+        if (rec && rec.state === 'recording') rec.stop();
+      }
+
+      async function handleStop() {
+        const elapsed = (Date.now() - startRef.current) / 1000;
+        const type = (recRef.current && recRef.current.mimeType) || 'audio/webm';
+        stopTracks();
+        if (elapsed < MIN_SECONDS) {
+          setPhase('idle');
+          setError('Upptakan var of stutt. Ýttu á hnappinn, lestu setninguna og ýttu svo aftur.');
+          return;
+        }
+        setPhase('processing');
+        try {
+          const blob = new Blob(chunksRef.current, { type });
+          const { wav, duration } = await blobToWav16k(blob);
+          const data = await callStt({
+            action: 'transcribe',
+            kodi: code,
+            sentence_id: sentence.id,
+            audio_base64: toBase64(wav),
+            participant,
+            group: meta.group,
+            l1: meta.l1,
+            l1_other: meta.l1Other,
+            years_in_iceland: meta.years,
+            device: deviceLabel(),
+            attempt,
+            duration_s: duration,
+          });
+          const text = data.azure && !data.azure.error ? (data.azure.text || '') : (data.openai && data.openai.text) || '';
+          setHeard({ text, saved: data.saved });
+          setResults(prev => [...prev.filter(r => r.id !== sentence.id), { id: sentence.id, prompt: sentence.text, heard: text }]);
+          setPhase('result');
+        } catch (e) {
+          console.error(e);
+          setPhase('idle');
+          setError('Eitthvað fór úrskeiðis við að senda upptökuna. Reyndu aftur. (' + e.message + ')');
+        }
+      }
+
+      function next() {
+        if (index + 1 >= sentences.length) { onFinish(results); return; }
+        setIndex(index + 1);
+        setAttempt(1);
+        setHeard(null);
+        setError('');
+        setPhase('idle');
+      }
+
+      function retry() {
+        setAttempt(attempt + 1);
+        setHeard(null);
+        setPhase('idle');
+      }
+
+      return (
+        <div>
+          <ProgressBar current={index} total={sentences.length} />
+          <Card key={sentence.id + '-' + attempt}>
+            <p className="text-sm text-gray-400 font-light mb-3">Setning {index + 1} af {sentences.length}{attempt > 1 ? ' · önnur tilraun' : ''}</p>
+            <p className="text-2xl sm:text-3xl font-light text-gray-800 leading-snug mb-8">{sentence.text}</p>
+
+            <div className="flex flex-col items-center gap-3">
+              {phase === 'idle' && (
+                <button onClick={startRecording}
+                  className="w-20 h-20 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-3xl shadow-sm transition-colors"
+                  aria-label="Byrja upptöku">🎙️</button>
+              )}
+              {phase === 'recording' && (
+                <button onClick={stopRecording}
+                  className="w-20 h-20 rounded-full bg-red-500 hover:bg-red-600 text-white text-2xl shadow-sm animate-pulse"
+                  aria-label="Stöðva upptöku">■</button>
+              )}
+              {phase === 'processing' && (
+                <div className="w-20 h-20 rounded-full border-4 border-blue-200 border-t-blue-600 animate-spin" />
+              )}
+
+              <p className="text-sm text-gray-500 font-light text-center" role="status">
+                {phase === 'idle' && 'Ýttu á hljóðnemann og lestu setninguna upphátt.'}
+                {phase === 'recording' && `Tek upp… ${seconds.toFixed(0)} sek. Ýttu á ■ þegar þú ert búin(n).`}
+                {phase === 'processing' && 'Tölvan hlustar…'}
+              </p>
+            </div>
+
+            {error && <div className="mt-4"><Notice tone="amber">{error}</Notice></div>}
+
+            {phase === 'result' && heard && (
+              <div className="mt-6 fade-in" role="status">
+                <div className="p-4 rounded-lg border bg-blue-50 border-blue-100">
+                  <p className="text-xs text-blue-600 font-light mb-1">Tölvan heyrði:</p>
+                  <p className="text-lg font-light text-blue-800">{heard.text ? heard.text : <em className="text-blue-500">Tölvan heyrði ekkert.</em>}</p>
+                </div>
+                {heard.saved === false && (
+                  <div className="mt-3"><Notice tone="amber">Ath.: niðurstaðan vistaðist ekki. Láttu kennarann vita.</Notice></div>
+                )}
+                <div className="mt-6 flex flex-wrap justify-end gap-3">
+                  {attempt < MAX_ATTEMPTS && (
+                    <button onClick={retry}
+                      className="px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm">
+                      Lesa aftur
+                    </button>
+                  )}
+                  <button onClick={next}
+                    className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">
+                    {index + 1 >= sentences.length ? 'Ljúka' : 'Næsta setning →'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </Card>
+          <p className="mt-4 text-xs text-gray-400 font-light text-center">Vertu á rólegum stað og talaðu eðlilega, ekki of hratt.</p>
+        </div>
+      );
+    }
+
+    // ── 4. Lok ───────────────────────────────────────────────────
+    function Done({ results }) {
+      return (
+        <Card>
+          <h2 className="text-2xl font-light text-gray-800 mb-2">Takk fyrir! 🎉</h2>
+          <p className="text-gray-600 font-light mb-6">Þú hefur hjálpað okkur að skilja hvernig talgreining virkar á íslensku. Hér er það sem tölvan heyrði:</p>
+          <div className="space-y-3">
+            {results.map(r => (
+              <div key={r.id} className="p-3 rounded-lg border border-gray-100 bg-gray-50">
+                <p className="text-sm text-gray-500 font-light">{r.prompt}</p>
+                <p className="text-blue-800 font-light">{r.heard || <em className="text-gray-400">ekkert</em>}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      );
+    }
+
+    // ── Aðalforrit ───────────────────────────────────────────────
+    function App() {
+      const [step, setStep] = useState('intro');
+      const [code, setCode] = useState(params.get('kodi') || '');
+      const [codeError, setCodeError] = useState('');
+      const [checking, setChecking] = useState(false);
+      const [sentences, setSentences] = useState([]);
+      const [meta, setMeta] = useState(null);
+      const [results, setResults] = useState([]);
+      const participant = useRef(getParticipantId()).current;
+      const urlGroup = (params.get('hopur') || '').toLowerCase();
+      const initialGroup = GROUP_OPTIONS.some(g => g.id === urlGroup) ? urlGroup : '';
+
+      async function start() {
+        setChecking(true);
+        setCodeError('');
+        try {
+          const data = await callStt({ action: 'config', kodi: code.trim() });
+          setSentences(data.sentences);
+          setStep('background');
+        } catch (e) {
+          setCodeError(e.message === 'Rangur aðgangskóði.' ? 'Rangur aðgangskóði. Spurðu kennarann.' : 'Gat ekki tengst: ' + e.message);
+        } finally {
+          setChecking(false);
+        }
+      }
+
+      return (
+        <div>
+          <header className="bg-white shadow-sm border-b border-gray-200">
+            <div className="max-w-2xl mx-auto px-6 py-8">
+              <button onClick={() => window.history.back()}
+                className="text-sm text-gray-500 hover:text-gray-700 mb-2 inline-block font-light">
+                ← Til baka
+              </button>
+              <h1 className="text-3xl font-light text-gray-800 mb-2">Skilur tölvan þig?</h1>
+              <p className="text-gray-500 text-sm font-light">Lítil rannsókn á íslenskri talgreiningu</p>
+            </div>
+          </header>
+          <main className="max-w-2xl mx-auto px-6 py-8">
+            {step === 'intro' && (
+              <Intro onStart={start} needCode={!params.get('kodi')} code={code} setCode={setCode}
+                codeError={codeError} checking={checking} />
+            )}
+            {step === 'background' && (
+              <Background initialGroup={initialGroup} onDone={m => { setMeta(m); setStep('reading'); }} />
+            )}
+            {step === 'reading' && (
+              <Reader sentences={sentences} meta={meta} code={code.trim()} participant={participant}
+                onFinish={r => { setResults(r); setStep('done'); }} />
+            )}
+            {step === 'done' && <Done results={results} />}
+          </main>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
