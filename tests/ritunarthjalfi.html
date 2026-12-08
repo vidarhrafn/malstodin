@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="is">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Ritunarþjálfi – Málstöðin</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(to bottom, #f8f7f4 0%, #e8e6e1 100%);
+      min-height: 100vh;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.4s ease both; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    // ── Stillingar ───────────────────────────────────────────────
+    // Frumgerð: ekkert er vistað (engin Firebase). Allt nemendalíkanið
+    // lifir í minni síðunnar og hverfur við endurhleðslu.
+    const MODEL = 'gpt-4o-mini';
+    const MASTERY_STREAK = 3;   // rétt í röð í nýjum setningum → staðan „náð“
+    const REVIEW_EVERY = 5;     // eftir stöðumat: fimmta hver setning er upprifjun ef eitthvað er náð
+
+    // ── Atriðin sem nemendalíkanið fylgist með ───────────────────
+    const RUBRICS = {
+      tolu: {
+        id: 'tolu',
+        name: 'Töluorð og kyn',
+        nameAcc: 'töluorð og kyn',
+        example: 'þrír / þrjár / þrjú',
+        rule: 'Töluorðin einn, tveir, þrír og fjórir beygjast eftir kyni og falli nafnorðsins sem þau standa með (þrír bræður, þrjár systur, þrjú börn).',
+      },
+      thatid: {
+        id: 'thatid',
+        name: 'Þátíð sagna',
+        nameAcc: 'þátíð sagna',
+        example: 'fer → fór, kaupi → keypti',
+        rule: 'Þegar sagt er frá því sem gerðist (t.d. í gær) er sögnin í þátíð. Sterkar sagnir skipta um sérhljóð (fara → fór), veikar sagnir fá endingu (borða → borðaði).',
+      },
+      lysing: {
+        id: 'lysing',
+        name: 'Kynbeyging lýsingarorða',
+        nameAcc: 'kynbeygingu lýsingarorða',
+        example: 'stór / stór / stórt',
+        rule: 'Lýsingarorð beygjast eftir kyni nafnorðsins: karlkyn oft -ur (glaður), kvenkyn oft án endingar (glöð), hvorugkyn -t (glatt).',
+      },
+    };
+    const RUBRIC_IDS = Object.keys(RUBRICS);
+
+    // ── Setningabanki ────────────────────────────────────────────
+    // Íslenska hliðin er fyrirfram gerð svo hún sé örugglega rétt.
+    // Gervigreindin þýðir setninguna yfir á móðurmál nemandans og skrifar vísbendingar.
+    // key = markform sem á að koma fyrir; wrong = algengar rangar myndir; note = fyrir gervigreindina.
+    const ITEMS = [
+      // Töluorð og kyn
+      { id: 't1',  rubric: 'tolu', is: 'Ég á þrjár systur.',             key: ['þrjár'],  wrong: ['þrír', 'þrjá', 'þrjú'],   note: 'systir er kvenkyns, hér í þolfalli' },
+      { id: 't2',  rubric: 'tolu', is: 'Ég á tvo bræður.',               key: ['tvo'],    wrong: ['tveir', 'tvær', 'tvö'],   note: 'bróðir er karlkyns, hér í þolfalli' },
+      { id: 't3',  rubric: 'tolu', is: 'Hún á tvö börn.',                key: ['tvö'],    wrong: ['tveir', 'tvo', 'tvær'],   note: 'barn er hvorugkyns' },
+      { id: 't4',  rubric: 'tolu', is: 'Ég keypti fjögur epli.',         key: ['fjögur'], wrong: ['fjórir', 'fjóra', 'fjórar'], note: 'epli er hvorugkyns' },
+      { id: 't5',  rubric: 'tolu', is: 'Við eigum þrjá hunda.',          key: ['þrjá'],   wrong: ['þrír', 'þrjár', 'þrjú'],  note: 'hundur er karlkyns, hér í þolfalli' },
+      { id: 't6',  rubric: 'tolu', is: 'Í bekknum eru fjórar stelpur.',  key: ['fjórar'], wrong: ['fjórir', 'fjóra', 'fjögur'], note: 'stelpa er kvenkyns' },
+      { id: 't7',  rubric: 'tolu', is: 'Það eru tveir bílar fyrir utan.', key: ['tveir'], wrong: ['tvo', 'tvær', 'tvö'],     note: 'bíll er karlkyns, hér í nefnifalli' },
+      { id: 't8',  rubric: 'tolu', is: 'Ég sá tvær kisur í garðinum.',   key: ['tvær'],   wrong: ['tveir', 'tvo', 'tvö'],    note: 'kisa er kvenkyns' },
+      { id: 't9',  rubric: 'tolu', is: 'Hann á þrjú hús.',               key: ['þrjú'],   wrong: ['þrír', 'þrjá', 'þrjár'],  note: 'hús er hvorugkyns' },
+      { id: 't10', rubric: 'tolu', is: 'Ég á eina systur.',              key: ['eina'],   wrong: ['einn', 'ein', 'eitt'],    note: 'systir er kvenkyns, hér í þolfalli' },
+      { id: 't11', rubric: 'tolu', is: 'Hún á eitt barn.',               key: ['eitt'],   wrong: ['einn', 'ein', 'eina'],    note: 'barn er hvorugkyns' },
+      { id: 't12', rubric: 'tolu', is: 'Ég á einn bróður.',              key: ['einn'],   wrong: ['ein', 'eina', 'eitt'],    note: 'bróðir er karlkyns' },
+
+      // Þátíð sagna
+      { id: 'p1',  rubric: 'thatid', is: 'Ég fór í búðina í gær.',            key: ['fór'],      wrong: ['fer', 'fara', 'farið'],              note: 'nafnháttur: fara (sterk sögn)' },
+      { id: 'p2',  rubric: 'thatid', is: 'Ég keypti mjólk í gær.',            key: ['keypti'],   wrong: ['kaupi', 'kaupir', 'kaupa', 'kaupti', 'keypt'], note: 'nafnháttur: kaupa (óregluleg þátíð)' },
+      { id: 'p3',  rubric: 'thatid', is: 'Hún borðaði fisk í gær.',           key: ['borðaði'],  wrong: ['borðar', 'borða'],                   note: 'nafnháttur: borða (veik sögn)' },
+      { id: 'p4',  rubric: 'thatid', is: 'Við sáum bíómynd í gærkvöldi.',     key: ['sáum'],     wrong: ['sjáum', 'sjá'],                      note: 'nafnháttur: sjá (sterk sögn), 1. persóna fleirtölu' },
+      { id: 'p5',  rubric: 'thatid', is: 'Hann drakk kaffi í morgun.',        key: ['drakk'],    wrong: ['drekkur', 'drekka', 'drakkaði'],     note: 'nafnháttur: drekka (sterk sögn)' },
+      { id: 'p6',  rubric: 'thatid', is: 'Ég svaf vel í nótt.',               key: ['svaf'],     wrong: ['sef', 'sofa', 'sofaði'],             note: 'nafnháttur: sofa (sterk sögn)' },
+      { id: 'p7',  rubric: 'thatid', is: 'Ég skrifaði bréf í gær.',           key: ['skrifaði'], wrong: ['skrifa', 'skrifar'],                 note: 'nafnháttur: skrifa (veik sögn)' },
+      { id: 'p8',  rubric: 'thatid', is: 'Hún talaði við mömmu sína í gær.',  key: ['talaði'],   wrong: ['talar', 'tala'],                     note: 'nafnháttur: tala (veik sögn)' },
+      { id: 'p9',  rubric: 'thatid', is: 'Ég vann lengi í gær.',              key: ['vann'],     wrong: ['vinn', 'vinna', 'vinnaði'],          note: 'nafnháttur: vinna (sterk sögn)' },
+      { id: 'p10', rubric: 'thatid', is: 'Við tókum strætó í morgun.',        key: ['tókum'],    wrong: ['tökum', 'taka', 'tekum'],            note: 'nafnháttur: taka (sterk sögn), 1. persóna fleirtölu' },
+      { id: 'p11', rubric: 'thatid', is: 'Hann kom heim seint í gær.',        key: ['kom'],      wrong: ['kemur', 'koma', 'komaði'],           note: 'nafnháttur: koma (sterk sögn)' },
+      { id: 'p12', rubric: 'thatid', is: 'Ég las bók í gærkvöldi.',           key: ['las'],      wrong: ['les', 'lesa', 'lesaði'],             note: 'nafnháttur: lesa (sterk sögn)' },
+
+      // Kynbeyging lýsingarorða
+      { id: 'l1',  rubric: 'lysing', is: 'Húsið er stórt.',          key: ['stórt'],  wrong: ['stór', 'stóra'],               note: 'hús er hvorugkyns' },
+      { id: 'l2',  rubric: 'lysing', is: 'Bíllinn er nýr.',          key: ['nýr'],    wrong: ['ný', 'nýtt', 'nýja'],          note: 'bíll er karlkyns' },
+      { id: 'l3',  rubric: 'lysing', is: 'Kisan er lítil.',          key: ['lítil'],  wrong: ['lítill', 'lítið', 'litla'],    note: 'kisa er kvenkyns' },
+      { id: 'l4',  rubric: 'lysing', is: 'Veðrið er kalt.',          key: ['kalt'],   wrong: ['kaldur', 'köld', 'kalda'],     note: 'veður er hvorugkyns' },
+      { id: 'l5',  rubric: 'lysing', is: 'Súpan er heit.',           key: ['heit'],   wrong: ['heitur', 'heitt', 'heita'],    note: 'súpa er kvenkyns' },
+      { id: 'l6',  rubric: 'lysing', is: 'Kaffið er heitt.',         key: ['heitt'],  wrong: ['heitur', 'heit', 'heita'],     note: 'kaffi er hvorugkyns' },
+      { id: 'l7',  rubric: 'lysing', is: 'Bókin er góð.',            key: ['góð'],    wrong: ['góður', 'gott', 'góða'],       note: 'bók er kvenkyns' },
+      { id: 'l8',  rubric: 'lysing', is: 'Strákurinn er glaður.',    key: ['glaður'], wrong: ['glöð', 'glatt', 'glaða'],      note: 'strákur er karlkyns' },
+      { id: 'l9',  rubric: 'lysing', is: 'Stelpan er glöð.',         key: ['glöð'],   wrong: ['glaður', 'glatt', 'glaða'],    note: 'stelpa er kvenkyns' },
+      { id: 'l10', rubric: 'lysing', is: 'Herbergið er hreint.',     key: ['hreint'], wrong: ['hreinn', 'hrein', 'hreina'],   note: 'herbergi er hvorugkyns' },
+      { id: 'l11', rubric: 'lysing', is: 'Maturinn er góður.',       key: ['góður'],  wrong: ['góð', 'gott', 'góða'],         note: 'matur er karlkyns' },
+      { id: 'l12', rubric: 'lysing', is: 'Íbúðin er dýr.',           key: ['dýr'],    wrong: ['dýrt', 'dýra'],                note: 'íbúð er kvenkyns' },
+    ];
+
+    // ── API ──────────────────────────────────────────────────────
+    async function callOpenAI(messages, max_tokens = 300, model = MODEL, temperature = 0.3) {
+      const r = await fetch('/.netlify/functions/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages, max_tokens, model, temperature })
+      });
+      const data = await r.json();
+      if (!r.ok || data.error) throw new Error(data.error?.message || data.error || `HTTP ${r.status}`);
+      return data.content;
+    }
+
+    async function playAudio(text, onEnd) {
+      try {
+        const r = await fetch('/.netlify/functions/speak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text_to_speak: text })
+        });
+        const data = await r.json();
+        if (!r.ok || data.error || !data.audio_base64) { onEnd && onEnd(); return; }
+        const audio = new Audio(`data:audio/mp3;base64,${data.audio_base64}`);
+        audio.onended = () => onEnd && onEnd();
+        audio.onerror = () => onEnd && onEnd();
+        await audio.play().catch(() => onEnd && onEnd());
+        return audio;
+      } catch (e) {
+        console.error(e);
+        onEnd && onEnd();
+      }
+    }
+
+    // ── Hjálparföll ──────────────────────────────────────────────
+    const shuffle = (arr) => {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+    const sample = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+    const tokenize = (s) =>
+      s.toLowerCase().replace(/[.,!?;:"„“”'()«»\-–]/g, ' ').split(/\s+/).filter(Boolean);
+    const deaccent = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    // Staðfesting frekar en villuleit: kerfið veit hvaða form á að koma fyrir.
+    function checkForm(answer, item) {
+      const tokens = tokenize(answer);
+      if (tokens.some(t => item.key.includes(t))) return { verdict: 'rett', spelling: false };
+      const wrongHit = tokens.find(t => item.wrong.includes(t));
+      if (wrongHit) return { verdict: 'rangt', token: wrongHit };
+      // Kommu vantar? Aðeins ef það ruglast ekki við ranga mynd (t.d. tvo/tvö).
+      const dk = item.key.map(deaccent);
+      const dw = item.wrong.map(deaccent);
+      const loose = tokens.find(t => dk.includes(deaccent(t)) && !dw.includes(deaccent(t)));
+      if (loose) return { verdict: 'rett', spelling: true, token: loose };
+      return { verdict: 'oljost' };
+    }
+
+    function maskKey(msg, keys) {
+      let out = msg;
+      keys.forEach(k => {
+        out = out.replace(new RegExp(`(^|[^\\p{L}])(${escapeRe(k)})(?=$|[^\\p{L}])`, 'giu'), '$1___');
+      });
+      return out;
+    }
+
+    const isIcelandic = (s) => ['íslenska', 'islenska', 'icelandic', 'íslensku'].includes(s.trim().toLowerCase());
+
+    // ── Nemendalíkan ─────────────────────────────────────────────
+    const initModel = () =>
+      Object.fromEntries(RUBRIC_IDS.map(id => [id, { attempts: 0, correct: 0, streak: 0, mastered: false, lastWrong: null }]));
+
+    function statusOf(m) {
+      if (!m.attempts) return 'othekkt';
+      if (m.mastered) return 'nad';
+      if (m.streak === 0) return 'veikt';
+      return 'thjalfun';
+    }
+
+    const STATUS = {
+      othekkt:  { label: 'Óþekkt',       cls: 'bg-gray-100 text-gray-600 border-gray-200' },
+      veikt:    { label: 'Þarf þjálfun', cls: 'bg-red-50 text-red-700 border-red-200' },
+      thjalfun: { label: 'Í þjálfun',    cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+      nad:      { label: 'Náð',          cls: 'bg-green-50 text-green-700 border-green-200' },
+    };
+
+    function pickItem(rid, history) {
+      const used = new Set(history.map(h => h.itemId));
+      let pool = ITEMS.filter(i => i.rubric === rid && !used.has(i.id));
+      if (!pool.length) {
+        const recent = new Set(history.slice(-3).map(h => h.itemId));
+        pool = ITEMS.filter(i => i.rubric === rid && !recent.has(i.id));
+      }
+      return sample(pool);
+    }
+
+    // Velur næstu setningu og segir af hverju (sýnt á spjaldinu).
+    function pickNext(model, history, diagOrder, forceReview = false) {
+      const n = history.length;
+      if (n < RUBRIC_IDS.length && !forceReview) {
+        const rid = diagOrder[n];
+        return {
+          item: pickItem(rid, history), kind: 'stodumat', seq: n + 1, index: n + 1,
+          reason: `Stöðumat ${n + 1}/${RUBRIC_IDS.length}: kerfið prófar ${RUBRICS[rid].nameAcc} til að finna upphafsstöðu.`,
+        };
+      }
+      const mastered = RUBRIC_IDS.filter(id => model[id].mastered);
+      const open = RUBRIC_IDS.filter(id => !model[id].mastered);
+      const reviewTurn = (n - RUBRIC_IDS.length) % REVIEW_EVERY === REVIEW_EVERY - 1;
+      if ((forceReview || (reviewTurn && open.length)) && mastered.length) {
+        const rid = sample(mastered);
+        return {
+          item: pickItem(rid, history), kind: 'upprifjun', seq: n + 1,
+          reason: `Upprifjun: atriðið „${RUBRICS[rid].name.toLowerCase()}“ er merkt „náð“. Er það enn í lagi?`,
+        };
+      }
+      if (!open.length) return null;
+      const ranked = shuffle(open).sort((a, b) => {
+        const ma = model[a], mb = model[b];
+        if (ma.streak !== mb.streak) return ma.streak - mb.streak;
+        return (mb.attempts - mb.correct) - (ma.attempts - ma.correct);
+      });
+      const rid = ranked[0];
+      const m = model[rid];
+      const wrongLast = m.attempts > 0 && m.streak === 0;
+      return {
+        item: pickItem(rid, history), kind: 'aefing', seq: n + 1,
+        reason: wrongLast
+          ? `Veikasta atriðið: ${RUBRICS[rid].name.toLowerCase()}. Það var rangt síðast, svo kerfið æfir það áfram.`
+          : `Veikasta atriðið: ${RUBRICS[rid].name.toLowerCase()} (${m.streak} af ${MASTERY_STREAK} rétt í röð).`,
+      };
+    }
+
+    // ── Prompts ──────────────────────────────────────────────────
+    const translateMessages = (sentence, l1) => [
+      { role: 'system', content: 'Þú ert nákvæmur þýðandi.' },
+      { role: 'user', content:
+`Þýddu þessa íslensku setningu yfir á ${l1}: "${sentence}"
+Haltu tíð, fjölda og merkingu. Skrifaðu tölur með orðum, ekki tölustöfum.
+Ef þú getur ekki skrifað ${l1} vel, þýddu á ensku.
+Skilaðu EINUNGIS þýðingunni, án gæsalappa og án skýringa.` },
+    ];
+
+    function evalMessages({ l1, item, sourceText, answer, attempt, chk }) {
+      const rub = RUBRICS[item.rubric];
+      const verdictText =
+        chk.verdict === 'rett' ? (chk.spelling ? `RÉTT, en kommu vantar (nemandinn skrifaði „${chk.token}“)` : 'RÉTT')
+        : chk.verdict === 'rangt' ? `RANGT (nemandinn skrifaði „${chk.token}“)`
+        : 'ÓLJÓST – metið sjálf hvort markformið er rétt notað';
+      return [
+        { role: 'system', content: 'Þú ert hlýlegur og nákvæmur íslenskukennari sem gefur nemendum á stigi A1–A2 endurgjöf á þeirra eigin móðurmáli.' },
+        { role: 'user', content:
+`Móðurmál nemandans: ${l1}
+Setningin sem nemandinn átti að þýða: "${sourceText}"
+Rétt íslensk þýðing: "${item.is}"
+Markatriði: ${rub.name}. ${rub.rule}
+Markform í þessari setningu: "${item.key[0]}" (${item.note})
+Svar nemandans: "${answer}"
+Mat kerfisins á markforminu: ${verdictText}
+Tilraun: ${attempt} af 2
+
+Reglur:
+- Skrifaðu ENDURGJÖF á ${l1}. Ef þú getur ekki skrifað ${l1} vel, skrifaðu á ensku. Íslensk orð mega standa á íslensku.
+- Ein til tvær stuttar, vinalegar setningar. Byrjaðu á því sem er rétt.
+- Fjallaðu AÐEINS um markatriðið. Hunsaðu aðrar villur, nema eina augljósa stafsetningarvillu ef hún er í markforminu.
+- Ef markformið er rangt í tilraun 1: gefðu vísbendingu um regluna (t.d. kyn nafnorðsins eða nafnhátt sagnarinnar) en ALDREI rétta formið.
+- Ef markformið er rangt í tilraun 2: segðu stuttlega af hverju rétta formið er "${item.key[0]}".
+- Ef mat kerfisins er RÉTT eða RANGT skaltu fylgja því.
+- STIG: 5 = allt rétt, 3–4 = markformið rétt en smávillur annars staðar, 1–2 = markformið rangt, 0 = ekkert svar.
+
+Svaraðu EINUNGIS á þessu formi:
+STIG: [tala 0-5]
+MARKFORM: [RÉTT eða RANGT]
+ENDURGJÖF: [ein til tvær setningar á ${l1}]` },
+      ];
+    }
+
+    function parseEval(text) {
+      const stig = text.match(/STIG:\s*(\d)/);
+      const mark = text.match(/MARKFORM:\s*(RÉTT|RETT|RANGT)/i);
+      const end = text.match(/ENDURGJÖF:\s*([\s\S]+)/);
+      return {
+        score: stig ? Math.min(5, parseInt(stig[1], 10)) : null,
+        mark: mark ? (mark[1].toUpperCase().startsWith('RANG') ? 'RANGT' : 'RÉTT') : null,
+        msg: end ? end[1].trim() : text.trim(),
+      };
+    }
+
+    // ── Íhlutir ──────────────────────────────────────────────────
+    const ListenPill = ({ onClick, speaking, label }) => (
+      <button onClick={onClick}
+        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-sm border transition-all ${speaking
+          ? 'bg-green-50 text-green-700 border-green-200'
+          : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'}`}>
+        <span className="opacity-70">🎧</span>
+        <span className="font-light">{label || 'Hlustaðu'}</span>
+        <span className={`text-green-600 ${speaking ? 'animate-pulse' : ''}`}>🔊</span>
+      </button>
+    );
+
+    const TONES = {
+      green:   'bg-green-50 border-green-200 text-green-700',
+      amber:   'bg-amber-50 border-amber-200 text-amber-700',
+      red:     'bg-red-50 border-red-200 text-red-700',
+      neutral: 'bg-gray-50 border-gray-200 text-gray-700',
+    };
+    const FeedbackBadge = React.forwardRef(({ tone, score, message }, ref) => (
+      <div ref={ref} role="status" className={`mt-4 p-4 rounded-lg border fade-in ${TONES[tone]}`}>
+        {score !== null && score !== undefined && <div className="font-medium text-sm mb-1">Stig: {score}/5</div>}
+        <p className="text-sm font-light" dir="auto">{message}</p>
+      </div>
+    ));
+
+    function Highlight({ sentence, keys }) {
+      return sentence.split(/(\s+)/).map((p, i) => {
+        const bare = p.toLowerCase().replace(/[.,!?]/g, '');
+        return keys.includes(bare)
+          ? <strong key={i} className="font-medium text-gray-900">{p}</strong>
+          : <span key={i}>{p}</span>;
+      });
+    }
+
+    function Dots({ n }) {
+      return (
+        <div className="flex gap-1" aria-label={`${n} af ${MASTERY_STREAK} rétt í röð`}>
+          {Array.from({ length: MASTERY_STREAK }).map((_, i) => (
+            <span key={i} className={`w-2.5 h-2.5 rounded-full ${i < n ? 'bg-blue-600' : 'bg-gray-200'}`} />
+          ))}
+        </div>
+      );
+    }
+
+    function ModelPanel({ model, plan, history, show, onToggle }) {
+      return (
+        <aside className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-medium text-gray-800">Nemendalíkan</h2>
+            <button onClick={onToggle} className="text-sm text-gray-600 hover:text-gray-800 font-light">
+              {show ? 'Fela' : 'Sýna'}
+            </button>
+          </div>
+
+          {show && (
+            <div className="space-y-4 fade-in">
+              {RUBRIC_IDS.map(id => {
+                const m = model[id];
+                const st = STATUS[statusOf(m)];
+                return (
+                  <div key={id} className="border border-gray-100 rounded-lg p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-medium text-gray-800">{RUBRICS[id].name}</div>
+                        <div className="text-xs text-gray-600 font-light">{RUBRICS[id].example}</div>
+                      </div>
+                      <span className={`text-xs px-2 py-0.5 rounded-full border whitespace-nowrap ${st.cls}`}>{st.label}</span>
+                    </div>
+                    <div className="flex items-center justify-between mt-2">
+                      <Dots n={Math.min(m.streak, MASTERY_STREAK)} />
+                      <span className="text-xs text-gray-600 font-light">{m.correct} rétt af {m.attempts}</span>
+                    </div>
+                    {m.lastWrong && !m.mastered && (
+                      <div className="text-xs text-gray-600 font-light mt-1">Síðast rangt: „{m.lastWrong}“</div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {plan && (
+                <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
+                  <div className="text-xs font-medium text-blue-800 mb-1">Af hverju þessi setning?</div>
+                  <div className="text-sm text-blue-800 font-light">{plan.reason}</div>
+                </div>
+              )}
+
+              <p className="text-xs text-gray-600 font-light">
+                Atriði fær stöðuna „náð“ eftir {MASTERY_STREAK} rétt svör í röð í nýjum setningum. Aðeins fyrsta tilraun við hverja setningu telst.
+              </p>
+
+              {history.length > 0 && (
+                <div>
+                  <div className="text-xs font-medium text-gray-700 mb-1">Ferill</div>
+                  <ul className="space-y-0.5">
+                    {history.slice(-8).reverse().map((h, i) => (
+                      <li key={i} className="text-xs text-gray-600 font-light flex gap-2">
+                        <span className={h.ok ? 'text-green-700' : 'text-red-700'}>{h.ok ? '✓' : '✗'}</span>
+                        <span>{RUBRICS[h.rubric].name}{h.kind === 'upprifjun' ? ' (upprifjun)' : h.kind === 'stodumat' ? ' (stöðumat)' : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <details className="text-xs text-gray-600 font-light">
+                <summary className="cursor-pointer text-gray-700">Um frumgerðina</summary>
+                <ul className="list-disc ml-4 mt-2 space-y-1">
+                  <li>Endurgjöf á eitt atriði í einu. Aðrar villur eru ekki nefndar.</li>
+                  <li>Nám er mælt í nýjum setningum, ekki í leiðréttingum, því leiðrétting skilar sér oft illa í næsta texta.</li>
+                  <li>Íslensku setningarnar koma úr setningabanka. Gervigreindin þýðir þær yfir á móðurmálið og skrifar vísbendingarnar.</li>
+                  <li>Ekkert er vistað. Ef síðan er endurhlaðin byrjar allt upp á nýtt.</li>
+                </ul>
+              </details>
+            </div>
+          )}
+        </aside>
+      );
+    }
+
+    // ── Forritið ─────────────────────────────────────────────────
+    function App() {
+      const [phase, setPhase] = useState('start');          // start | exercise | done
+      const [l1, setL1] = useState('');
+      const [model, setModel] = useState(initModel);
+      const [history, setHistory] = useState([]);
+      const [diagOrder, setDiagOrder] = useState(() => shuffle(RUBRIC_IDS));
+      const [plan, setPlan] = useState(null);               // { item, kind, reason }
+      const [sourceText, setSourceText] = useState('');
+      const [nextPlan, setNextPlan] = useState(null);
+      const [answer, setAnswer] = useState('');
+      const [attempt, setAttempt] = useState(1);
+      const [feedback, setFeedback] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState('');
+      const [pendingPlan, setPendingPlan] = useState(null);
+      const [showModel, setShowModel] = useState(true);
+      const [speaking, setSpeaking] = useState(false);
+      const transCache = useRef({});
+      const feedbackRef = useRef(null);
+
+      useEffect(() => {
+        if (feedback && feedbackRef.current) feedbackRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, [feedback]);
+
+      function translate(item, lang) {
+        const k = `${lang}|${item.id}`;
+        if (!transCache.current[k]) {
+          transCache.current[k] = callOpenAI(translateMessages(item.is, lang), 120, MODEL, 0.2)
+            .then(t => t.trim().replace(/^["„“”«»]+|["„“”«»]+$/g, '').trim())
+            .catch(e => { delete transCache.current[k]; throw e; });
+        }
+        return transCache.current[k];
+      }
+
+      async function loadPlan(p, lang = l1) {
+        if (!p) { setPhase('done'); return; }
+        setBusy(true); setError(''); setPendingPlan(null);
+        try {
+          const text = await translate(p.item, lang);
+          setPlan(p); setSourceText(text);
+          setAnswer(''); setAttempt(1); setFeedback(null); setNextPlan(null);
+          setPhase('exercise');
+        } catch (e) {
+          console.error(e);
+          setPendingPlan(p);
+          setError('Ekki náðist samband við þýðinguna. Reyndu aftur.');
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      function start() {
+        const lang = l1.trim();
+        if (!lang) return;
+        if (isIcelandic(lang)) { setError('Þú átt að þýða yfir á íslensku, svo skrifaðu annað mál.'); return; }
+        const fresh = initModel();
+        const order = shuffle(RUBRIC_IDS);
+        setModel(fresh); setHistory([]); setDiagOrder(order);
+        loadPlan(pickNext(fresh, [], order), lang);
+      }
+
+      async function check() {
+        const ans = answer.trim();
+        if (!ans || busy || !plan) return;
+        setBusy(true); setError('');
+        const item = plan.item;
+        const chk = checkForm(ans, item);
+
+        let parsed = null;
+        try {
+          const out = await callOpenAI(evalMessages({ l1, item, sourceText, answer: ans, attempt, chk }), 250, MODEL, 0.2);
+          parsed = parseEval(out);
+        } catch (e) {
+          console.error(e);
+        }
+
+        const ok = chk.verdict === 'rett' ? true
+          : chk.verdict === 'rangt' ? false
+          : parsed?.mark ? parsed.mark === 'RÉTT' : null;
+
+        if (ok === null) {
+          setError('Ekki náðist að meta svarið. Reyndu aftur.');
+          setBusy(false);
+          return;
+        }
+
+        let msg = parsed?.msg || (ok
+          ? 'Ekki náðist í skýringu, en markformið er rétt.'
+          : 'Ekki náðist í skýringu, en markformið er ekki rétt.');
+        if (!ok && attempt === 1) msg = maskKey(msg, item.key);
+
+        // Aðeins fyrsta tilraun uppfærir nemendalíkanið.
+        let newModel = model, newHistory = history;
+        if (attempt === 1) {
+          const m = { ...model[item.rubric] };
+          m.attempts += 1;
+          if (ok) {
+            m.correct += 1; m.streak += 1;
+            if (m.streak >= MASTERY_STREAK) m.mastered = true;
+          } else {
+            m.streak = 0; m.mastered = false;
+            m.lastWrong = chk.token || (ans.length > 30 ? ans.slice(0, 30) + '…' : ans);
+          }
+          newModel = { ...model, [item.rubric]: m };
+          newHistory = [...history, { itemId: item.id, rubric: item.rubric, ok, kind: plan.kind }];
+          setModel(newModel); setHistory(newHistory);
+        }
+
+        const final = ok || attempt === 2;
+        setFeedback({
+          ok, final, attempt,
+          score: parsed ? parsed.score : null,
+          msg,
+          tone: !parsed ? 'neutral' : ok ? 'green' : attempt === 1 ? 'amber' : 'red',
+        });
+
+        // Sækja næstu setningu á meðan nemandinn les endurgjöfina.
+        if (final) {
+          const np = pickNext(newModel, newHistory, diagOrder);
+          setNextPlan(np);
+          if (np) translate(np.item, l1).catch(() => {});
+        }
+        setBusy(false);
+      }
+
+      function retry() {
+        setAttempt(2);
+        setFeedback(f => ({ ...f, retrying: true }));
+      }
+
+      function reset() {
+        setPhase('start'); setPlan(null); setNextPlan(null); setFeedback(null);
+        setAnswer(''); setError(''); setModel(initModel()); setHistory([]);
+      }
+
+      const inputLocked = busy || (feedback && !feedback.retrying);
+      const allMastered = RUBRIC_IDS.every(id => model[id].mastered);
+
+      return (
+        <div>
+          <header className="bg-white shadow-sm border-b border-gray-200">
+            <div className="max-w-4xl mx-auto px-6 py-8">
+              <button onClick={() => window.history.back()}
+                className="text-sm text-gray-500 hover:text-gray-700 mb-2 inline-block font-light">
+                ← Til baka
+              </button>
+              <h1 className="text-3xl font-light text-gray-800 mb-2">Ritunarþjálfi</h1>
+              <p className="text-gray-500 text-sm font-light">Frumgerð: stuttar ritanir, endurgjöf á eitt atriði í einu og nemendalíkan</p>
+            </div>
+          </header>
+
+          <main className="max-w-4xl mx-auto px-6 py-8">
+            {phase === 'start' && (
+              <div className="max-w-2xl bg-white rounded-xl shadow-sm border border-gray-100 p-6 fade-in">
+                <p className="text-gray-700 font-light mb-4">
+                  Þú þýðir stuttar setningar af þínu máli yfir á íslensku. Kerfið gefur endurgjöf á eitt atriði í einu
+                  og heldur utan um hvað þú kannt. Næstu setningar æfa það sem þú þarft að æfa.
+                </p>
+                <label className="block text-sm font-medium text-gray-800 mb-2" htmlFor="l1">Hvert er móðurmálið þitt?</label>
+                <input id="l1" value={l1} onChange={e => setL1(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') start(); }}
+                  placeholder="t.d. pólska, arabíska, English, svenska…"
+                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-light" />
+                <p className="text-xs text-gray-600 font-light mt-2">Setningarnar sem þú þýðir og skýringarnar birtast á þínu máli.</p>
+                {error && <div className="mt-4 p-3 rounded-lg border bg-red-50 border-red-200 text-red-700 text-sm font-light" role="alert">{error}</div>}
+                <button onClick={start} disabled={!l1.trim() || busy}
+                  className="mt-5 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors font-light">
+                  {busy ? 'Augnablik…' : 'Byrja'}
+                </button>
+                <p className="text-xs text-gray-600 font-light mt-4">Frumgerð: ekkert er vistað. Ef síðan er endurhlaðin byrjar allt upp á nýtt.</p>
+              </div>
+            )}
+
+            {phase !== 'start' && (
+              <div className="grid md:grid-cols-5 gap-6">
+                <section className="md:col-span-3">
+                  {phase === 'exercise' && plan && (
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 fade-in" key={plan.seq}>
+                      <div className="flex items-center justify-between mb-4">
+                        <span className="text-xs px-2 py-0.5 rounded-full border bg-gray-50 border-gray-200 text-gray-700">
+                          {plan.kind === 'stodumat' ? `Stöðumat ${plan.index}/${RUBRIC_IDS.length}`
+                            : plan.kind === 'upprifjun' ? 'Upprifjun' : 'Æfing'}
+                        </span>
+                        <span className="text-xs text-gray-600 font-light">Setning {plan.seq}</span>
+                      </div>
+
+                      <div className="text-sm text-gray-600 font-light mb-1">Þýddu yfir á íslensku:</div>
+                      <p className="text-xl text-gray-800 font-light mb-4" dir="auto">{sourceText}</p>
+
+                      <textarea value={answer} onChange={e => setAnswer(e.target.value)} rows={2}
+                        disabled={inputLocked}
+                        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); check(); } }}
+                        placeholder="Skrifaðu setninguna á íslensku…"
+                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-400 font-light resize-none disabled:bg-gray-50" />
+                      <p className="text-xs text-gray-600 font-light mt-1">Skrifaðu tölur með bókstöfum.</p>
+
+                      {(!feedback || feedback.retrying) && (
+                        <button onClick={check} disabled={!answer.trim() || busy}
+                          className="mt-4 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors font-light">
+                          {busy ? 'Athuga…' : 'Athuga'}
+                        </button>
+                      )}
+
+                      {error && <div className="mt-4 p-3 rounded-lg border bg-red-50 border-red-200 text-red-700 text-sm font-light" role="alert">{error}</div>}
+
+                      {feedback && (
+                        <>
+                          <FeedbackBadge ref={feedbackRef} tone={feedback.tone} score={feedback.score} message={feedback.msg} />
+
+                          {!feedback.final && !feedback.retrying && (
+                            <button onClick={retry}
+                              className="mt-4 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-light">
+                              Reyna aftur
+                            </button>
+                          )}
+
+                          {feedback.final && (
+                            <div className="mt-4 fade-in">
+                              <div className="text-sm text-gray-600 font-light">Svarið þitt: „{answer.trim()}“</div>
+                              <div className="flex flex-wrap items-center gap-3 mt-2">
+                                <span className="text-gray-800 font-light">Rétt: <Highlight sentence={plan.item.is} keys={plan.item.key} /></span>
+                                <ListenPill speaking={speaking}
+                                  onClick={() => { if (speaking) return; setSpeaking(true); playAudio(plan.item.is, () => setSpeaking(false)); }} />
+                              </div>
+                              <button onClick={() => loadPlan(nextPlan)} disabled={busy}
+                                className="mt-5 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 transition-colors font-light">
+                                {busy ? 'Augnablik…' : nextPlan ? 'Næsta setning →' : 'Sjá niðurstöður →'}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {pendingPlan && (
+                        <button onClick={() => loadPlan(pendingPlan)}
+                          className="mt-4 px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm">
+                          Reyna aftur
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {phase === 'done' && (
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 fade-in">
+                      <h2 className="text-xl font-medium text-gray-800 mb-2">
+                        {allMastered ? 'Þú hefur náð öllum þremur atriðunum!' : 'Búið í bili'}
+                      </h2>
+                      <p className="text-gray-700 font-light mb-4">Þú svaraðir {history.length} setningum.</p>
+                      {error && <div className="mb-4 p-3 rounded-lg border bg-red-50 border-red-200 text-red-700 text-sm font-light" role="alert">{error}</div>}
+                      <div className="flex flex-wrap gap-3">
+                        <button onClick={() => loadPlan(pickNext(model, history, diagOrder, true))} disabled={busy}
+                          className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 transition-colors font-light">
+                          {busy ? 'Augnablik…' : 'Upprifjun'}
+                        </button>
+                        <button onClick={reset}
+                          className="px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors font-light text-sm">
+                          Byrja upp á nýtt
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <div className="md:col-span-2">
+                  <ModelPanel model={model} plan={phase === 'exercise' ? plan : null} history={history}
+                    show={showModel} onToggle={() => setShowModel(s => !s)} />
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
